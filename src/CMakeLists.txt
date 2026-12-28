@@ -285,7 +285,7 @@ install(TARGETS ${BIN_TARGETS} DESTINATION bin)
 # 4. Configuration and Data
 install(FILES linuxtrack1.conf linuxtrack.c linuxtrack_hello_world.c linuxtrack_hello_world_adv.c 
         DESTINATION share/linuxtrack)
-install(FILES 99-TIR.rules 99-Mickey.rules DESTINATION share/linuxtrack)
+install(FILES 69-TIR.rules DESTINATION share/linuxtrack)
 if(HAS_OPENCV)
     install(FILES haarcascade_frontalface_alt2.xml DESTINATION share/linuxtrack)
 endif()

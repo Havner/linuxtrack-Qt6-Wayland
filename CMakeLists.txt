@@ -272,7 +272,7 @@ if(NOT APPLE)
             DESTINATION "${LINUXTRACK_SYSTEM_METAINFODIR}")
 endif()
 if(LINUXTRACK_INSTALL_STANDARD_INTEGRATION)
-    install(FILES src/99-TIR.rules src/99-Mickey.rules
+    install(FILES src/69-TIR.rules
             DESTINATION "${LINUXTRACK_SYSTEM_UDEV_RULES_DIR}")
 endif()
 
