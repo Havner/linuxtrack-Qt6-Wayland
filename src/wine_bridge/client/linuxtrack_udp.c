@@ -223,6 +223,22 @@ void linuxtrack_udp_notify_profile(const char *profile) {
     udp_log("UDP Bridge: Notified host profile '%s' (%d)\n", profile, sent);
 }
 
+/* "ltr_wine_hotkeys.exe" -> "ltr_wine_hotkeys.disabled" in the same dir */
+static bool hotkeys_disabled(const char *exe_path) {
+    char marker[MAX_PATH];
+    size_t len = strlen(exe_path);
+    if (len < 4 || len >= sizeof(marker)) {
+        return false;
+    }
+    memcpy(marker, exe_path, len - 4); /* drop ".exe" */
+    marker[len - 4] = '\0';
+    if (strlen(marker) + sizeof(".disabled") > sizeof(marker)) {
+        return false;
+    }
+    strcat(marker, ".disabled");
+    return GetFileAttributesA(marker) != INVALID_FILE_ATTRIBUTES;
+}
+
 static void auto_launch_hotkeys(void) {
     char *cmd = "ltr_wine_hotkeys.exe";
     
@@ -239,6 +255,11 @@ static void auto_launch_hotkeys(void) {
     char hotkey_path[MAX_PATH];
     if (GetEnvironmentVariableA("ProgramFiles", hotkey_path, MAX_PATH)) {
         strcat(hotkey_path, "\\Linuxtrack\\ltr_wine_hotkeys.exe");
+        if (hotkeys_disabled(hotkey_path)) {
+            udp_log("UDP Bridge: %s disabled by ltr_wine_hotkeys.disabled, not launching\n",
+                    hotkey_path);
+            return;
+        }
         if (CreateProcessA(hotkey_path, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
             udp_log("UDP Bridge: Launched hotkeys from %s\n", hotkey_path);
             CloseHandle(pi.hProcess);
@@ -250,6 +271,10 @@ static void auto_launch_hotkeys(void) {
     }
     
     /* 2. Try current directory as fallback */
+    if (hotkeys_disabled(cmd)) {
+        udp_log("UDP Bridge: ltr_wine_hotkeys.exe disabled by ltr_wine_hotkeys.disabled, not launching\n");
+        return;
+    }
     if (CreateProcessA(cmd, NULL, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
         udp_log("UDP Bridge: Launched hotkeys from current directory\n");
         CloseHandle(pi.hProcess);
