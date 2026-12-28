@@ -25,6 +25,7 @@
   <provides>
     <binary>ltr_gui</binary>
     <binary>ltr_recenter</binary>
+    <binary>ltr_pause</binary>
     <binary>ltr_hotkey_gui</binary>
   </provides>
 </component>

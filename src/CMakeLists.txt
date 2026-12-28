@@ -197,6 +197,11 @@ add_executable(ltr_recenter ltr_recenter.c ltr_srv_comm.c ipc_utils.c)
 target_include_directories(ltr_recenter PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ..)
 target_link_libraries(ltr_recenter linuxtrack ltr ${LTR_LIBDL})
 
+# ltr_pause (pause/resume counterpart of ltr_recenter)
+add_executable(ltr_pause ltr_pause.c ltr_srv_comm.c ipc_utils.c)
+target_include_directories(ltr_pause PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ..)
+target_link_libraries(ltr_pause ltr ${LTR_LIBDL})
+
 # ltr_pipe
 add_executable(ltr_pipe ltr_pipe.c linuxtrack.c utils.c)
 target_compile_definitions(ltr_pipe PRIVATE _GNU_SOURCE)
@@ -270,7 +275,7 @@ foreach(DRV wc tir joy ft ltusb1 xlinuxtrack9 xlinuxtrack9_32)
 endforeach()
 
 # 3. Executables (Binaries)
-set(BIN_TARGETS ltr_server1 ltr_recenter ltr_pipe ltr_extractor ltr_udp)
+set(BIN_TARGETS ltr_server1 ltr_recenter ltr_pause ltr_pipe ltr_extractor ltr_udp)
 if(TARGET ltr_webcam_probe)
     list(APPEND BIN_TARGETS ltr_webcam_probe)
 endif()

@@ -270,6 +270,18 @@ bool ltr_int_register_slave(int socket, message_t &msg) {
 
 void ltr_int_suspend_cmd() { ltr_int_suspend(); }
 
+// ltr_pause: pause a running tracker, resume a paused one.
+static void ltr_int_toggle_pause_cmd() {
+  linuxtrack_state_type state = ltr_int_get_tracking_state();
+  if (state == PAUSED) {
+    ltr_int_log_message("Toggle pause: resuming\n");
+    ltr_int_wakeup();
+  } else if (state == RUNNING) {
+    ltr_int_log_message("Toggle pause: pausing\n");
+    ltr_int_suspend();
+  }
+}
+
 void ltr_int_wakeup_cmd() { ltr_int_wakeup(); }
 
 void ltr_int_recenter_cmd() { ltr_int_recenter(); }
@@ -443,6 +455,9 @@ int ltr_int_master_main_loop(int socket) {
                 break;
               case CMD_RECENTER:
                 ltr_int_recenter_cmd();
+                break;
+              case CMD_TOGGLE_PAUSE:
+                ltr_int_toggle_pause_cmd();
                 break;
               case CMD_NEW_SOCKET:
                 // ltr_int_log_message("Cmd to register new slave...\n");

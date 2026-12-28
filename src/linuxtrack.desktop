@@ -18,7 +18,7 @@ Icon=linuxtrack
 
 [Desktop Action Pause]
 Name=Toggle Pause
-Exec=sh -c "if pgrep ltr_gui >/dev/null; then ltr_recenter --toggle; fi"
+Exec=ltr_pause
 Icon=media-playback-pause
 
 [Desktop Action HotkeyConfig]
