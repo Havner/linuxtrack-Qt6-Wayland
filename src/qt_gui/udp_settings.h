@@ -28,11 +28,17 @@ public:
 public slots:
     void accept() override;
 
+signals:
+    // Handled by the main window, which owns ltr_udp (UdpBridge) and ltr_hotkeyd.
+    void startStackRequested();
+    void stopStackRequested();
+
 private slots:
     void onRecenterClicked();
     void onPauseClicked();
     void onInstallWineClicked();
     void onStartStopClicked();
+    void updateStatus();
 
 private:
     Ui::UdpSettingsDialog *ui;
@@ -41,10 +47,6 @@ private:
     void loadSettings();
     void saveSettings();
     void saveHotkeyIniFile();
-    void updateStatus();
-    
-    bool stackRunning;
-    QProcess *hotkeyProcess;
 };
 
 #endif // UDP_SETTINGS_H

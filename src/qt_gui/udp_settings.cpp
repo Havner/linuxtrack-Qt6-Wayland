@@ -19,8 +19,6 @@ UdpSettings::UdpSettings(UdpBridge *b, QWidget *parent)
     : QDialog(parent)
     , ui(new Ui::UdpSettingsDialog)
     , bridge(b)
-    , hotkeyProcess(nullptr)  // Not owned by dialog - will be reparented to main window if started
-    , stackRunning(b ? b->isRunning() : false)
 {
     ui->setupUi(this);
     
@@ -28,6 +26,10 @@ UdpSettings::UdpSettings(UdpBridge *b, QWidget *parent)
     connect(ui->pauseButton, &QPushButton::clicked, this, &UdpSettings::onPauseClicked);
     connect(ui->installWineButton, &QPushButton::clicked, this, &UdpSettings::onInstallWineClicked);
     connect(ui->startStopButton, &QPushButton::clicked, this, &UdpSettings::onStartStopClicked);
+    if (bridge) {
+        // Follow the real ltr_udp state (GUI tracking start/stop, ltr_udp exiting).
+        connect(bridge, &UdpBridge::statusChanged, this, &UdpSettings::updateStatus);
+    }
     
     loadSettings();
     updateStatus();
@@ -35,12 +37,6 @@ UdpSettings::UdpSettings(UdpBridge *b, QWidget *parent)
 
 UdpSettings::~UdpSettings()
 {
-    // NOTE: hotkeyProcess is now owned by LinuxtrackGui, not this dialog.
-    // We don't terminate it here - it should persist after dialog closes.
-    // If dialog started a local process, reparent it to main window.
-    if (hotkeyProcess && hotkeyProcess->state() != QProcess::NotRunning) {
-        hotkeyProcess->setParent(parentWidget());  // Reparent to main window
-    }
     delete ui;
 }
 
@@ -387,62 +383,31 @@ void UdpSettings::saveHotkeyIniFile()
 
 void UdpSettings::onStartStopClicked()
 {
-    if (stackRunning) {
-        // Stop the stack
-        if (bridge) {
-            bridge->stop();
-        }
-        if (hotkeyProcess && hotkeyProcess->state() != QProcess::NotRunning) {
-            hotkeyProcess->terminate();
-            hotkeyProcess->waitForFinished(1000);
-        }
-        stackRunning = false;
+    if (bridge && bridge->isRunning()) {
+        emit stopStackRequested();
     } else {
-        // Start the stack
-        
-        // Apply current settings
+        // Apply current settings, then let the main window start ltr_udp (+ ltr_hotkeyd
+        // if enabled). ltr_udp's slave attaches to the GUI when GUI tracking runs,
+        // otherwise it starts the standalone ltr_server1 master by itself.
         saveSettings();
         saveHotkeyIniFile();
-        
         if (bridge) {
             bridge->setTarget(targetIp(), targetPort());
             bridge->setProtocol(protocol());
-            bridge->start();
         }
-        
-        // Start native hotkey daemon if enabled
-        if (ui->enableHotkeysCheck->isChecked()) {
-            if (!hotkeyProcess) {
-                hotkeyProcess = new QProcess(this);
-                connect(hotkeyProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-                    qWarning() << "ltr_hotkeyd error:" << error;
-                });
-            }
-            
-            QString exePath =
-                PrefProxy::getExecutablePath(QString::fromLatin1("ltr_hotkeyd"));
-            
-            if (!exePath.isEmpty()) {
-                qDebug() << "Starting ltr_hotkeyd from:" << exePath;
-                hotkeyProcess->start(exePath, QStringList());
-            } else {
-                qWarning() << "ltr_hotkeyd not found in any expected location";
-            }
-        }
-        
-        stackRunning = true;
+        emit startStackRequested();
     }
     updateStatus();
 }
 
 void UdpSettings::updateStatus()
 {
-    if (stackRunning) {
+    if (bridge && bridge->isRunning()) {
         ui->startStopButton->setText(QString::fromLatin1("Stop UDP Stack"));
-        ui->statusLabel->setText(QString::fromLatin1("Status: Running"));
+        ui->statusLabel->setText(QString::fromLatin1("UDP Bridge status: Running"));
     } else {
         ui->startStopButton->setText(QString::fromLatin1("Start UDP Stack"));
-        ui->statusLabel->setText(QString::fromLatin1("Status: Stopped"));
+        ui->statusLabel->setText(QString::fromLatin1("UDP Bridge status: Stopped"));
     }
 }
 

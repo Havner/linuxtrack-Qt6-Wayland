@@ -54,9 +54,10 @@ private slots:
   void on_PackageLogsButton_pressed();
   void onLALClicked();
   void logsPackaged(int exitCode, QProcess::ExitStatus exitStatus);
-  void on_UdpBridgeCheck_stateChanged(int state);
   void on_UdpSettingsButton_pressed();
-  void stopTrackingHelpers();
+  void startUdpStack();
+  void stopUdpStack();
+  void updateUdpStatus(bool running);
   void on_NativeHotkeysConfigButton_pressed();
   void updateHotkeyStatus();
 

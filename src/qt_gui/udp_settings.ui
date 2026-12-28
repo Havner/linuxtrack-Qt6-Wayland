@@ -83,7 +83,7 @@
       <item row="3" column="0" colspan="2">
        <widget class="QCheckBox" name="autoStartCheck">
         <property name="text">
-         <string>Auto-start when tracking begins</string>
+         <string>Start with GUI tracking (stops when GUI tracking stops)</string>
         </property>
         <property name="checked">
          <bool>true</bool>
@@ -103,6 +103,9 @@
         <layout class="QHBoxLayout" name="horizontalLayout">
          <item>
           <widget class="QPushButton" name="startStopButton">
+           <property name="toolTip">
+            <string>Starts ltr_udp. It uses the GUI's tracking if that is running, otherwise it starts its own tracking server (ltr_server1). Stopping GUI tracking stops it too.</string>
+           </property>
            <property name="text">
             <string>Start UDP Stack</string>
            </property>
@@ -111,7 +114,7 @@
          <item>
           <widget class="QLabel" name="statusLabel">
            <property name="text">
-            <string>Status: Stopped</string>
+            <string>UDP Bridge status: Stopped</string>
            </property>
           </widget>
          </item>

@@ -288,9 +288,9 @@
               </layout>
              </item>
              <item row="2" column="0">
-              <widget class="QCheckBox" name="UdpBridgeCheck">
+              <widget class="QLabel" name="UdpStatusLabel">
                <property name="text">
-                <string>Enable UDP Bridge</string>
+                <string>UDP Bridge status: Stopped</string>
                </property>
               </widget>
              </item>
