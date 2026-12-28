@@ -25,6 +25,9 @@ int main(int argc, char *argv[]) {
   QSurfaceFormat::setDefaultFormat(format);
 
   QApplication app(argc, argv);
+  // The main window hides to the tray on close; the app ends only on Quit
+  // (LinuxtrackGui::closeEvent), not when the last visible window closes.
+  app.setQuitOnLastWindowClosed(false);
   QCoreApplication::setOrganizationName(QString::fromUtf8("linuxtrack"));
   QCoreApplication::setOrganizationDomain(
       QString::fromUtf8("linuxtrack.org"));

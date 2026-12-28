@@ -12,7 +12,10 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QApplication>
+#include <QIcon>
 #include <QInputDialog>
+#include <QMenu>
 #include <QMessageBox>
 #include <QSettings>
 #include <QTimer>
@@ -55,6 +58,8 @@ static QMessageBox::StandardButton infoMessage(const QString &message) {
 LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
     : QWidget(parent), ds(nullptr), xpInstall(nullptr), initialized(false),
       news_serial(-1), guiInit(true), showWineWarning(true), guiTracking(false),
+      quitting(false), trayIcon(nullptr), trayStartStop(nullptr),
+      trayRecenter(nullptr), trayPauseResume(nullptr),
       m_autostart(autostart) {
   ui.setupUi(this);
   PREF;
@@ -176,6 +181,7 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
     ui.NativeHotkeysCheck->setChecked(hkSettings.value(newKey, false).toBool());
   }
   updateHotkeyStatus();
+  setupTray();
   updateTrackingControls(STOPPED);
 
   guiInit = false;
@@ -240,7 +246,66 @@ LinuxtrackGui::~LinuxtrackGui() {
   udpBridge = nullptr;
 }
 
+// The tray icon is shown from startup until Quit. Closing the main window
+// (X) only hides it; Quit (button or tray menu) exits.
+void LinuxtrackGui::setupTray() {
+  trayIcon = new QSystemTrayIcon(QIcon(QString::fromUtf8(":/ltr/linuxtrack.svg")), this);
+  trayIcon->setToolTip(QString::fromUtf8("Linuxtrack"));
+  QMenu *menu = new QMenu(this);
+  menu->addAction(QString::fromUtf8("Show"), this, &LinuxtrackGui::showMainWindow);
+  menu->addAction(QString::fromUtf8("Tracking window"), this,
+                  &LinuxtrackGui::on_TrackingWindowButton_pressed);
+  menu->addSeparator();
+  trayStartStop = menu->addAction(QString::fromUtf8("Start"), this, [this]() {
+    if (ui.StartButton->isEnabled()) {
+      startTracking();
+    } else {
+      TRACKER.stop();
+    }
+  });
+  trayRecenter = menu->addAction(QString::fromUtf8("Recenter"), this,
+                                 [this]() { TRACKER.recenter(); });
+  trayPauseResume = menu->addAction(QString::fromUtf8("Pause"), this, [this]() {
+    if (ui.ResumeButton->isEnabled()) {
+      TRACKER.wakeup();
+    } else {
+      TRACKER.pause();
+    }
+  });
+  menu->addSeparator();
+  menu->addAction(QString::fromUtf8("Quit"), this, &LinuxtrackGui::quitApp);
+  trayIcon->setContextMenu(menu);
+  connect(trayIcon, &QSystemTrayIcon::activated, this,
+          &LinuxtrackGui::onTrayActivated);
+  trayIcon->show();
+}
+
+void LinuxtrackGui::onTrayActivated(QSystemTrayIcon::ActivationReason reason) {
+  if (reason == QSystemTrayIcon::Trigger ||
+      reason == QSystemTrayIcon::DoubleClick) {
+    showMainWindow();
+  }
+}
+
+// Plain QWidget::show(): LinuxtrackGui::show() builds the device setup and
+// must run only once, at startup.
+void LinuxtrackGui::showMainWindow() {
+  QWidget::show();
+  raise();
+  activateWindow();
+}
+
+void LinuxtrackGui::quitApp() {
+  quitting = true;
+  close();
+}
+
 void LinuxtrackGui::closeEvent(QCloseEvent *event) {
+  if (!quitting) {
+    hide();
+    event->ignore();
+    return;
+  }
   static bool invokedAlready = false;
   if (invokedAlready) {
     event->accept();
@@ -273,10 +338,16 @@ void LinuxtrackGui::closeEvent(QCloseEvent *event) {
   lv->close();
   ps->close();
   pi->close();
+  if (trayIcon) {
+    trayIcon->hide();
+  }
   event->accept();
+  // Hidden windows don't end the app by themselves (main.cpp:
+  // setQuitOnLastWindowClosed(false)), so quit explicitly.
+  QCoreApplication::quit();
 }
 
-void LinuxtrackGui::on_QuitButton_pressed() { close(); }
+void LinuxtrackGui::on_QuitButton_pressed() { quitApp(); }
 
 void LinuxtrackGui::on_XplanePluginButton_pressed() {
   if (xpInstall == nullptr) {
@@ -570,6 +641,14 @@ void LinuxtrackGui::updateTrackingControls(int current_state) {
   ui.TrackingStatus->setText(stopped  ? QString::fromUtf8("Status: Stopped")
                              : paused ? QString::fromUtf8("Status: Paused")
                                       : QString::fromUtf8("Status: Running"));
+  if (trayStartStop) {
+    trayStartStop->setText(stopped ? QString::fromUtf8("Start")
+                                   : QString::fromUtf8("Stop"));
+    trayRecenter->setEnabled(!stopped && !paused);
+    trayPauseResume->setText(paused ? QString::fromUtf8("Resume")
+                                    : QString::fromUtf8("Pause"));
+    trayPauseResume->setEnabled(!stopped);
+  }
 }
 
 // Recenter on the first frame delivered, as the tracking window used to.

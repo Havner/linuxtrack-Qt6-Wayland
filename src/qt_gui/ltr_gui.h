@@ -8,6 +8,7 @@
 #include <QCloseEvent>
 #include <QPointer>
 #include <QProcess>
+#include <QSystemTrayIcon>
 #include <linuxtrack.h>
 
 #include "ui_ltr.h"
@@ -26,6 +27,7 @@ class ProfileSelector;
 class Guardian;
 class XPluginInstall;
 class UdpBridge;
+class QAction;
 
 class LinuxtrackGui : public QWidget {
   Q_OBJECT
@@ -72,6 +74,9 @@ private slots:
   void on_ResumeButton_pressed();
   void on_StopButton_pressed();
   void updateTrackingControls(int current_state);
+  void onTrayActivated(QSystemTrayIcon::ActivationReason reason);
+  void showMainWindow();
+  void quitApp();
   void firstFrameRecenter(struct frame_type *frame);
 
 private:
@@ -99,6 +104,12 @@ private:
   QProcess *hotkeyProcess; // Owned by main window, not dialog
   bool m_autostart;
   bool guiTracking; // GUI tracking is RUNNING/PAUSED (the GUI is the master)
+  bool quitting;    // close() comes from Quit, not from the window's X
+  QSystemTrayIcon *trayIcon;
+  QAction *trayStartStop;
+  QAction *trayRecenter;
+  QAction *trayPauseResume;
+  void setupTray();
 
   void startHotkeyDaemon();
   void stopHotkeyDaemon();
