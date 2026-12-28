@@ -97,15 +97,48 @@ void save_config() {
     WritePrivateProfileStringA("Hotkeys", "Pause", buf, ini_path);
 }
 
+/* Display name of a virtual key. GetKeyNameText() needs a scan code, and
+ * MapVirtualKey() has none for some keys (Pause gives 0, so the label was
+ * empty); the cursor block also needs the "extended" bit for its own names. */
+static void key_name_for_vk(UINT vk, char *name, int size) {
+    switch (vk) {
+    case VK_PAUSE:    lstrcpynA(name, "Pause", size); return;
+    case VK_CANCEL:   lstrcpynA(name, "Break", size); return;
+    case VK_SNAPSHOT: lstrcpynA(name, "Print Screen", size); return;
+    case VK_SCROLL:   lstrcpynA(name, "Scroll Lock", size); return;
+    case VK_NUMLOCK:  lstrcpynA(name, "Num Lock", size); return;
+    default: break;
+    }
+
+    LONG lparam = (LONG)(MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) << 16);
+    switch (vk) {
+    case VK_INSERT: case VK_DELETE: case VK_HOME: case VK_END:
+    case VK_PRIOR:  case VK_NEXT:
+    case VK_LEFT:   case VK_RIGHT:  case VK_UP:   case VK_DOWN:
+    case VK_DIVIDE: case VK_RCONTROL: case VK_RMENU:
+        lparam |= 1 << 24; /* extended key */
+        break;
+    default: break;
+    }
+
+    name[0] = '\0';
+    if (((lparam >> 16) & 0xFF) != 0) {
+        GetKeyNameTextA(lparam, name, size);
+    }
+    if (name[0] == '\0') {
+        snprintf(name, size, "VK 0x%02X", vk);
+    }
+}
+
 void update_labels() {
-    char buf[64];
+    char buf[96];
     char key_name[64];
     
-    GetKeyNameTextA(MapVirtualKeyA(cfg_vk_recenter, MAPVK_VK_TO_VSC) << 16, key_name, 64);
+    key_name_for_vk(cfg_vk_recenter, key_name, sizeof(key_name));
     sprintf(buf, "Recenter Key: %s", key_name);
     SetWindowTextA(hRecenterText, buf);
     
-    GetKeyNameTextA(MapVirtualKeyA(cfg_vk_pause, MAPVK_VK_TO_VSC) << 16, key_name, 64);
+    key_name_for_vk(cfg_vk_pause, key_name, sizeof(key_name));
     sprintf(buf, "Pause Key: %s", key_name);
     SetWindowTextA(hPauseText, buf);
     
