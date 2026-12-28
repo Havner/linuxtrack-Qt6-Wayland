@@ -2,6 +2,7 @@
 #include <QInputDialog>
 #include <QMessageBox>
 #include <QSignalBlocker>
+#include <QToolTip>
 #include <QTextStream>
 
 #include "ltr_gui_prefs.h"
@@ -113,6 +114,16 @@ void ProfileSelector::profilesIndexChanged(int index) {
 }
 
 void ProfileSelector::on_CopyFromDefault_pressed() { ps->copyFromDefault(); }
+
+void ProfileSelector::on_SendToAll_clicked() {
+  const QString profile = ui.Profiles->currentText();
+  size_t n = TRACKER.sendProfileToAllClients();
+  QString msg = (n > 0)
+      ? QString::fromUtf8("'%1' sent to %2 client(s).").arg(profile).arg(n)
+      : QString::fromUtf8("No running clients (GUI tracking not running?).");
+  QToolTip::showText(ui.SendToAll->mapToGlobal(QPoint(0, ui.SendToAll->height())),
+                     msg, ui.SendToAll);
+}
 
 void ProfileSelector::on_ImportProfile_pressed() {
   QString home = QString::fromUtf8(qgetenv("HOME").constData());

@@ -155,17 +155,26 @@ void Tracker::signalNewSlave(const char *name) {
   ltr_int_close_axes(&tmp_axes);
 }
 
+// Switch every client of the GUI master to the selected profile. A slave
+// re-reads the saved prefs on a profile change, so push the GUI's current
+// (possibly unsaved) values of the profile after it, as for a new slave.
+size_t Tracker::sendProfileToAllClients() {
+  QByteArray name = currentProfile.toUtf8();
+  size_t n = ltr_int_change_profile_all(name.constData());
+  if (n > 0) {
+    signalNewSlave(name.constData());
+  }
+  return n;
+}
+
 static float common_ff_to_axis_delta(float val);
 static float axis_delta_to_common_ff(float delta);
 
 void Tracker::setProfile(QString p) {
   axes_valid = false;
 
-  // Notify connected slaves about profile change (for live switching)
-  if (!currentProfile.isEmpty() && currentProfile != p) {
-    ltr_int_change_profile(currentProfile.toUtf8().constData(),
-                           p.toUtf8().constData());
-  }
+  // Selecting a profile only chooses what the GUI edits and previews; it
+  // no longer switches running clients (see sendProfileToAllClients()).
 
   ltr_int_close_axes(&axes);
   // PREF.setCustomSection(p);

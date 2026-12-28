@@ -29,6 +29,7 @@ private slots:
   void on_ImportProfile_pressed();
   void on_ExportProfile_pressed();
   void on_NewProfile_pressed();
+  void on_SendToAll_clicked();
 };
 
 #endif

@@ -21,6 +21,7 @@ class Tracker : public QObject{
   void signalNewFrame(struct frame_type *frame);
   void signalNewPose(linuxtrack_full_pose_t *ful_pose);
   void signalNewSlave(const char *name);
+  size_t sendProfileToAllClients();
   //Profile related stuff
   void setProfile(QString p);
 

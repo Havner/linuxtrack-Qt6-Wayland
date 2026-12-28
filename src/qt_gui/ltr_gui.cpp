@@ -125,14 +125,16 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
   // Initialize UDP Bridge
   udpBridge = new UdpBridge(this);
   udpBridge->setProfile(PROFILE.getCurrentProfileName());
-  QObject::connect(ps, &ProfileSelector::profileChanged, udpBridge,
-                   &UdpBridge::setProfile);
+  // ltr_udp's profile comes from the game (PROF from the Wine bridge);
+  // selecting a profile only chooses what is edited, and "Send to all" only
+  // switches the running clients, not what ltr_udp starts with.
   QObject::connect(udpBridge, &UdpBridge::commandReceived, this,
                    [this](const QString &cmd) {
                      if (cmd.startsWith(QString::fromLatin1("PROF"))) {
                        QString profile = cmd.mid(4).trimmed();
                        if (!profile.isEmpty()) {
-                         ps->selectProfile(profile, true);
+                         ps->selectProfile(profile, true); // to edit it
+                         udpBridge->setProfile(profile);   // restarts ltr_udp
                        }
                      } else if (cmd == QString::fromLatin1("RECN")) {
                        TRACKER.recenter();

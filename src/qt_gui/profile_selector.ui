@@ -54,6 +54,16 @@
           </property>
          </widget>
         </item>
+        <item>
+         <widget class="QPushButton" name="SendToAll">
+          <property name="toolTip">
+           <string>Switch all running clients (games, ltr_udp, ...) to this profile. Selecting a profile only chooses what you edit. Works while GUI tracking runs.</string>
+          </property>
+          <property name="text">
+           <string>Send to all</string>
+          </property>
+         </widget>
+        </item>
        </layout>
       </item>
       <item>

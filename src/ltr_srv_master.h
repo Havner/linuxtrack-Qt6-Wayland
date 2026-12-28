@@ -11,6 +11,7 @@ extern "C" {
 
 void ltr_int_change(const char *profile, int axis, int elem, float val);
 void ltr_int_change_profile(const char *old_profile, const char *new_profile);
+size_t ltr_int_change_profile_all(const char *new_profile);
 bool ltr_int_master(bool standalone);
 
 //For ltr_gui

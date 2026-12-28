@@ -141,6 +141,28 @@ void ltr_int_change(const char *profile, int axis, int elem, float val) {
   }
 }
 
+// Switch every connected slave to new_profile (GUI "Send to all clients").
+// Returns the number of slaves told to switch.
+size_t ltr_int_change_profile_all(const char *new_profile) {
+  std::lock_guard<std::mutex> guard(send_mx);
+  if (new_profile == nullptr) {
+    return 0;
+  }
+  std::vector<int> sockets;
+  for (auto &slave : slaves) {
+    ltr_int_send_message_w_str(slave.second, CMD_PROFILE_CHANGE, 0,
+                               (char *)new_profile);
+    ltr_int_log_message("Sent profile change to slave @socket %d: '%s' -> '%s'\n",
+                        slave.second, slave.first.c_str(), new_profile);
+    sockets.push_back(slave.second);
+  }
+  slaves.clear();
+  for (int socket : sockets) {
+    slaves.insert(std::pair<std::string, int>(new_profile, socket));
+  }
+  return sockets.size();
+}
+
 void ltr_int_change_profile(const char *old_profile, const char *new_profile) {
   std::lock_guard<std::mutex> guard(send_mx);
   std::pair<std::multimap<std::string, int>::iterator,
