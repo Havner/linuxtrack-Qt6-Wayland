@@ -112,12 +112,15 @@ void HotkeyGUI::setupTray() {
 
   connect(trayIcon, &QSystemTrayIcon::activated, this,
           &HotkeyGUI::onTrayActivated);
+
+  // The tray icon is always shown, so the app is visible while its window
+  // is hidden or open alike.
+  trayIcon->show();
 }
 
 void HotkeyGUI::closeEvent(QCloseEvent *event) {
-  // Hide to tray instead of closing
+  // Hide to tray instead of closing (Quit, here or in the tray menu, exits)
   hide();
-  trayIcon->show();
   event->ignore();
 }
 
@@ -127,7 +130,6 @@ void HotkeyGUI::onTrayActivated(QSystemTrayIcon::ActivationReason reason) {
     show();
     raise();
     activateWindow();
-    trayIcon->hide();
   }
 }
 
