@@ -34,6 +34,9 @@ static ltr_status_update_callback_t status_update_hook = nullptr;
 static ltr_new_slave_callback_t new_slave_hook = nullptr;
 
 static bool save_prefs = true;
+// Standalone (daemonized) master: quits when its last client leaves. The GUI
+// master keeps tracking until the GUI stops it.
+static bool standalone_master = false;
 static bool no_slaves = false;
 static std::mutex send_mx;
 static bool gui_shutdown_request = false;
@@ -354,7 +357,8 @@ int ltr_int_master_main_loop(int socket) {
   socklen_t address_len = sizeof(address);
   add_poll_desc(socket);
   while (1) {
-    if (gui_shutdown_request || (!ltr_int_gui_lock(false)) || no_slaves ||
+    if (gui_shutdown_request || (!ltr_int_gui_lock(false)) ||
+        (standalone_master && no_slaves) ||
         (ltr_int_get_tracking_state() < LINUXTRACK_OK)) {
       break;
     }
@@ -484,6 +488,7 @@ bool ltr_int_master(bool standalone) {
   int socket;
 
   save_prefs = standalone;
+  standalone_master = standalone;
   if (standalone) {
     // Detach from the caller, retaining stdin/out/err
     //  Does weird things to gui ;)
