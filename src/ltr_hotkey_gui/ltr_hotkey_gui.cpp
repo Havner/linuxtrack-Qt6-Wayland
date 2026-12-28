@@ -158,15 +158,15 @@ void HotkeyGUI::onRecenterRedefine() {
   edit->setFocus();
 
   connect(edit, &QKeySequenceEdit::editingFinished, this, [this, edit]() {
+    // Handle only the first editingFinished: a message box from
+    // applyNewKeys() takes the focus and makes the edit emit it again.
+    edit->disconnect(this);
+    edit->hide();
     if (!edit->keySequence().isEmpty()) {
       recenterKey = edit->keySequence();
       updateHotkeyLabels();
       saveSettings();
-      // Restart daemon to pick up new key
-      if (isDaemonRunning()) {
-        stopDaemon();
-        startDaemon();
-      }
+      applyNewKeys();
     }
     edit->deleteLater();
   });
@@ -181,21 +181,22 @@ void HotkeyGUI::onPauseRedefine() {
   edit->setFocus();
 
   connect(edit, &QKeySequenceEdit::editingFinished, this, [this, edit]() {
+    // Handle only the first editingFinished: a message box from
+    // applyNewKeys() takes the focus and makes the edit emit it again.
+    edit->disconnect(this);
+    edit->hide();
     if (!edit->keySequence().isEmpty()) {
       pauseKey = edit->keySequence();
       updateHotkeyLabels();
       saveSettings();
-      if (isDaemonRunning()) {
-        stopDaemon();
-        startDaemon();
-      }
+      applyNewKeys();
     }
     edit->deleteLater();
   });
 }
 
 void HotkeyGUI::onStartStopClicked() {
-  if (isDaemonRunning()) {
+  if (isOwnDaemonRunning()) {
     stopDaemon();
   } else {
     startDaemon();
@@ -208,28 +209,59 @@ void HotkeyGUI::onQuitClicked() {
   qApp->quit();
 }
 
+// ltr_hotkeyd reads its keys only at startup.
+void HotkeyGUI::applyNewKeys() {
+  if (isOwnDaemonRunning()) {
+    stopDaemon();
+    startDaemon();
+  } else if (isAnyDaemonRunning()) {
+    QMessageBox::information(
+        this, "Linuxtrack hotkeys",
+        "ltr_hotkeyd is running from another program (e.g. ltr_gui).\n"
+        "Restart it there (stop and start tracking) to use the new keys.");
+  }
+}
+
 void HotkeyGUI::startDaemon() {
-  if (daemonProcess && daemonProcess->state() != QProcess::NotRunning) {
+  if (isOwnDaemonRunning()) {
+    return;
+  }
+  // A second daemon would grab the same keys; a toggle (pause) would then
+  // fire twice and cancel itself.
+  if (isAnyDaemonRunning()) {
+    QMessageBox::information(
+        this, "Linuxtrack hotkeys",
+        "ltr_hotkeyd is already running (started by another program, "
+        "e.g. ltr_gui).");
     return;
   }
 
+  delete daemonProcess;
   daemonProcess = new QProcess(this);
-  // TODO: Pass custom keys to daemon via arguments or config file
   daemonProcess->start("ltr_hotkeyd", QStringList());
 }
 
+// Stop only the daemon this window started; one started by ltr_gui is
+// ltr_gui's to stop.
 void HotkeyGUI::stopDaemon() {
-  // Kill any running ltr_hotkeyd
-  QProcess::execute("killall", {"ltr_hotkeyd"});
   if (daemonProcess) {
-    daemonProcess->terminate();
-    daemonProcess->waitForFinished(1000);
+    if (daemonProcess->state() != QProcess::NotRunning) {
+      daemonProcess->terminate();
+      if (!daemonProcess->waitForFinished(1000)) {
+        daemonProcess->kill();
+        daemonProcess->waitForFinished(1000);
+      }
+    }
     delete daemonProcess;
     daemonProcess = nullptr;
   }
 }
 
-bool HotkeyGUI::isDaemonRunning() {
+bool HotkeyGUI::isOwnDaemonRunning() {
+  return daemonProcess && daemonProcess->state() != QProcess::NotRunning;
+}
+
+bool HotkeyGUI::isAnyDaemonRunning() {
   QProcess pgrep;
   pgrep.start("pgrep", {"-x", "ltr_hotkeyd"});
   pgrep.waitForFinished();
@@ -237,15 +269,21 @@ bool HotkeyGUI::isDaemonRunning() {
 }
 
 void HotkeyGUI::checkDaemonStatus() {
-  bool running = isDaemonRunning();
-  if (running) {
+  if (isOwnDaemonRunning()) {
     statusLabel->setText("Status: Running ✓");
     statusLabel->setStyleSheet("font-weight: bold; color: green;");
     startStopBtn->setText("Stop Daemon");
+    startStopBtn->setEnabled(true);
+  } else if (isAnyDaemonRunning()) {
+    statusLabel->setText("Status: Running (other instance)");
+    statusLabel->setStyleSheet("font-weight: bold; color: green;");
+    startStopBtn->setText("Start Daemon");
+    startStopBtn->setEnabled(false);
   } else {
     statusLabel->setText("Status: Not running");
     statusLabel->setStyleSheet("font-weight: bold; color: red;");
     startStopBtn->setText("Start Daemon");
+    startStopBtn->setEnabled(true);
   }
 }
 

@@ -44,7 +44,9 @@ private:
   void updateHotkeyLabels();
   void startDaemon();
   void stopDaemon();
-  bool isDaemonRunning();
+  void applyNewKeys();
+  bool isOwnDaemonRunning();
+  bool isAnyDaemonRunning();
 
   // UI elements
   QLabel *recenterLabel;
