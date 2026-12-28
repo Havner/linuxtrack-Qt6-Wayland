@@ -21,14 +21,9 @@ int main(int argc, char *argv[]){
     //printf("Server not running!\n");
     return 1;
   }
+  // Send the recenter straight to the master. A full client (ltr_init) would
+  // start a slave and send an implicit wakeup, resuming a paused tracker.
+  int res = ltr_int_send_message(socket, CMD_RECENTER, 0);
   ltr_int_close_socket(socket);
-  socket = -1;
-
-  if(ltr_init(NULL) < LINUXTRACK_OK){
-    //printf("Can't initialize communication.\n");
-    return 1;
-  }
-  ltr_recenter();
-  //printf("Recentered.\n");
-  return 0;
+  return (res < 0) ? 1 : 0;
 }

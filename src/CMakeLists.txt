@@ -195,7 +195,7 @@ target_link_libraries(ltr_server1 ltr ${LTR_LIBPTHREAD})
 # ltr_recenter
 add_executable(ltr_recenter ltr_recenter.c ltr_srv_comm.c ipc_utils.c)
 target_include_directories(ltr_recenter PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ..)
-target_link_libraries(ltr_recenter linuxtrack ltr ${LTR_LIBDL})
+target_link_libraries(ltr_recenter ltr ${LTR_LIBDL})
 
 # ltr_pause (pause/resume counterpart of ltr_recenter)
 add_executable(ltr_pause ltr_pause.c ltr_srv_comm.c ipc_utils.c)

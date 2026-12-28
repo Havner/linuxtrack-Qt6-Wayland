@@ -438,7 +438,7 @@ int ltr_int_connect_to_socket(const char *name){
     return -1;
   }
   //ltr_int_log_message("Trying to open fifo '%s'...\n", name);
-  printf("Will try to connect to socket '%s'\n", name);
+  ltr_int_log_message("Will try to connect to socket '%s'\n", name);
   struct sockaddr_un address;
   int socket_fd = -1;
 
