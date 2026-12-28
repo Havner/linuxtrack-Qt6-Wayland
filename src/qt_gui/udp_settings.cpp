@@ -14,6 +14,8 @@
 #include <QDateTime>
 #include <QCoreApplication>
 #include "tracker.h"
+#include "ipc_utils.h"
+#include "ltr_srv_comm.h"
 
 UdpSettings::UdpSettings(UdpBridge *b, QWidget *parent)
     : QDialog(parent)
@@ -109,23 +111,30 @@ void UdpSettings::accept()
     QDialog::accept();
 }
 
-void UdpSettings::onRecenterClicked()
+// Send a command to the running master over its socket, like ltr_recenter and
+// ltr_pause do: works whether the GUI tracks (GUI master) or ltr_udp runs on
+// the standalone ltr_server1.
+static void sendMasterCommand(QWidget *parent, uint32_t cmd)
 {
-    // Call server-side recenter via TRACKER
-    // This affects the data ltr_udp sends
-    TRACKER.recenter();
-    
-    // Also tell the DLL to clear any Wine-side offsets; the host has recentered.
-    if (bridge) {
-        bridge->sendCommand("RSET");
+    int socket = ltr_int_connect_to_socket(ltr_int_master_socket_name());
+    if (socket < 0) {
+        QMessageBox::information(parent, QString::fromLatin1("Linuxtrack"),
+            QString::fromLatin1("Tracking is not running."));
+        return;
     }
+    ltr_int_send_message(socket, cmd, 0);
+    ltr_int_close_socket(socket);
 }
 
+void UdpSettings::onRecenterClicked()
+{
+    sendMasterCommand(this, CMD_RECENTER);
+}
+
+// Pauses Linuxtrack itself (the view freezes), same as ltr_pause.
 void UdpSettings::onPauseClicked()
 {
-    if (bridge) {
-        bridge->sendCommand("PAUS");
-    }
+    sendMasterCommand(this, CMD_TOGGLE_PAUSE);
 }
 
 void UdpSettings::onInstallWineClicked()
