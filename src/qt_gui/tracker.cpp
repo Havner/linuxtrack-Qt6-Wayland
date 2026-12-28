@@ -155,6 +155,9 @@ void Tracker::signalNewSlave(const char *name) {
   ltr_int_close_axes(&tmp_axes);
 }
 
+static float common_ff_to_axis_delta(float val);
+static float axis_delta_to_common_ff(float delta);
+
 void Tracker::setProfile(QString p) {
   axes_valid = false;
 
@@ -172,16 +175,25 @@ void Tracker::setProfile(QString p) {
   // "<<p.toStdString()<<"\n";
   ltr_int_init_axes(&axes, currentProfile.toUtf8().constData());
 
-  common_ff = 1.0;
+  // A profile stores only each axis' total filter factor. Split it into the
+  // common slider and the per-axis rest the same way setCommonFilterFactor()
+  // and axisChange() combine them (rest + common_ff_to_axis_delta(slider)),
+  // so values round-trip instead of drifting on every reload.
+  float min_ff = LTR_AXIS_FILTER_MAX;
   int i;
   for (i = PITCH; i <= TZ; ++i) {
     ffs[i] = ltr_int_get_axis_param(axes, (axis_t)i, AXIS_FILTER);
-    if (common_ff > ffs[i]) {
-      common_ff = ffs[i];
+    if (min_ff > ffs[i]) {
+      min_ff = ffs[i];
     }
   }
+  common_ff = axis_delta_to_common_ff(min_ff);
+  const float common_delta = common_ff_to_axis_delta(common_ff);
   for (i = PITCH; i <= TZ; ++i) {
-    ffs[i] -= common_ff;
+    ffs[i] -= common_delta;
+    if (ffs[i] < 0.0f) {
+      ffs[i] = 0.0f; // float rounding of the inverse
+    }
   }
   axes_valid = true;
   emit initAxes();
@@ -260,6 +272,16 @@ static float common_ff_to_axis_delta(float val) {
   // Re-bias the common smoothing slider so useful smoothing arrives earlier.
   const float curved = std::pow(val, 0.7f);
   return limit_ff(curved * 1.25f);
+}
+
+// Inverse of common_ff_to_axis_delta(), capped at the slider's 1.0 (1.25);
+// a larger delta stays in the per-axis factors.
+static float axis_delta_to_common_ff(float delta) {
+  if (delta <= 0.0f) {
+    return 0.0f;
+  }
+  const float val = std::pow(delta / 1.25f, 1.0f / 0.7f);
+  return (val > 1.0f) ? 1.0f : val;
 }
 
 bool Tracker::axisChange(axis_t axis, axis_param_t elem, float val) {
