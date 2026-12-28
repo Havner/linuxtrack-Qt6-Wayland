@@ -10,6 +10,7 @@
 #include <ltr_show.h>
 #include <ltr_gui_prefs.h>
 #include "cal.h"
+#include "ltlib_int.h"
 #include "utils.h"
 #include <pref_global.h>
 #include "pref.hpp"
@@ -29,7 +30,6 @@
 
 QWidget *label;
 static bool running = false;
-static bool camViewEnable = true;
 static bool showProcessedView = false;
 static int cnt = 0;
 static int frames = 0;
@@ -63,53 +63,30 @@ static QString deviceTypeText(deviceType_t devType)
   }
 }
 
-static QString cameraViewModeText(deviceType_t devType, const QString &modelType)
+LtrGuiForm::LtrGuiForm(QWidget *parent)
+              : QWidget(parent, Qt::Window), glw(nullptr), cv(nullptr)
 {
-  switch(devType){
-    case WEBCAM:
-    case MACWEBCAM:
-    case MACPS3EYE:
-      if(modelType.compare(QString::fromUtf8("Face"), Qt::CaseInsensitive) == 0){
-        return QString::fromUtf8("Camera View can show either the grayscale preview or the processed tracking mask. This device/model combination is not a native face-tracker path.");
-      }
-      return QString::fromUtf8("Camera View can show either the grayscale preview or the processed tracking mask for blob tracking.");
-    case WEBCAM_FT:
-    case MACWEBCAM_FT:
-    case MACPS3EYE_FT:
-      return QString::fromUtf8("Camera View can show either the grayscale preview or the processed image used by the face-tracker pipeline.");
-    case TIR:
-      return QString::fromUtf8("Camera View shows the processed sensor frame used for point tracking.");
-    case WIIMOTE:
-      return QString::fromUtf8("Camera View is diagnostic tracking output from the selected device path.");
-    case JOYSTICK:
-      return QString::fromUtf8("Joystick tracking does not provide a meaningful camera preview.");
-    default:
-      return QString::fromUtf8("Camera View is a diagnostic tracking view.");
-  }
-}
-
-
-
-LtrGuiForm::LtrGuiForm(const Ui::LinuxtrackMainForm &tmp_gui, QSettings &settings)
-              : glw(nullptr), cv(nullptr), allowClose(false), main_gui(tmp_gui)
-{
+  setAttribute(Qt::WA_DeleteOnClose);
   ui.setupUi(this);
   cv = new CameraView(label);
   ui.pix_box->addWidget(cv);
+  QSettings settings(QString::fromUtf8("linuxtrack"), QString::fromUtf8("ltr_gui"));
   settings.beginGroup(QString::fromUtf8("TrackingWindow"));
-  camViewEnable = ! settings.value(QString::fromUtf8("camera_view"), false).toBool();
-  bool check3DV = settings.value(QString::fromUtf8("3D_view"), false).toBool();
+  // "Disable camera view / 3D preview" are gone: the previews run while
+  // this window is open.
+  settings.remove(QString::fromUtf8("camera_view"));
+  settings.remove(QString::fromUtf8("3D_view"));
   showProcessedView =
       settings.value(QString::fromUtf8("preview_mode"), 0).toInt() == 1;
+  resize(settings.value(QString::fromUtf8("size"), QSize(800, 600)).toSize());
+  move(settings.value(QString::fromUtf8("pos"), QPoint(0, 0)).toPoint());
   settings.endGroup();
-  main_gui.DisableCamView->setCheckState(camViewEnable ? Qt::Unchecked : Qt::Checked);
-  main_gui.Disable3DView->setCheckState(check3DV ? Qt::Checked : Qt::Unchecked);
   ui.previewMode->setCurrentIndex(showProcessedView ? 1 : 0);
   connect(ui.previewMode, SIGNAL(currentIndexChanged(int)),
           this, SLOT(previewModeChanged(int)));
   cv->setProcessedView(showProcessedView);
   updateCameraDiagnostics();
-  glw = new Window(ui.tabWidget, main_gui.Disable3DView);
+  glw = new Window(ui.tabWidget);
   ui.ogl_box->addWidget(glw);
   timer = new QTimer(this);
   fpsTimer = new QTimer(this);
@@ -124,10 +101,12 @@ LtrGuiForm::LtrGuiForm(const Ui::LinuxtrackMainForm &tmp_gui, QSettings &setting
               this, SLOT(newFrameDelivered(struct frame_type *)))){
     //std::cout<<"Problem connecting signal2!\n";
   }
-  connect(main_gui.DisableCamView, SIGNAL(stateChanged(int)), 
-          this, SLOT(disableCamView_stateChanged(int)));
-  connect(main_gui.Disable3DView, SIGNAL(stateChanged(int)), 
-          this, SLOT(disable3DView_stateChanged(int)));
+  // Opened while tracking already runs: start the previews right away.
+  linuxtrack_state_type state = ltr_int_get_tracking_state();
+  if((state == RUNNING) || (state == PAUSED) || (state == INITIALIZING)){
+    running = true;
+    startPreviewTimers();
+  }
 }
 
 //Assuming that frame dimensions can't change while running!!!
@@ -149,23 +128,17 @@ void LtrGuiForm::updateFps()
   }
 }
 
+// Closing the window only ends the previews, not tracking.
 LtrGuiForm::~LtrGuiForm()
 {
-  if(running){
-    TRACKER.stop();
-  }
-  delete glw;
-}
-
-void LtrGuiForm::StorePrefs(QSettings &settings)
-{
-  bool camEna = (main_gui.DisableCamView->checkState() == Qt::Checked) ? true : false;
-  bool tdEna = (main_gui.Disable3DView->checkState() == Qt::Checked) ? true : false;
+  QSettings settings(QString::fromUtf8("linuxtrack"), QString::fromUtf8("ltr_gui"));
   settings.beginGroup(QString::fromUtf8("TrackingWindow"));
-  settings.setValue(QString::fromUtf8("camera_view"), camEna);
-  settings.setValue(QString::fromUtf8("3D_view"), tdEna);
   settings.setValue(QString::fromUtf8("preview_mode"), showProcessedView ? 1 : 0);
+  settings.setValue(QString::fromUtf8("size"), size());
+  settings.setValue(QString::fromUtf8("pos"), pos());
   settings.endGroup();
+  delete glw;
+  delete stopwatch;
 }
 
 
@@ -185,25 +158,6 @@ void LtrGuiForm::stopPreviewTimers()
 {
   timer->stop();
   fpsTimer->stop();
-}
-
-void LtrGuiForm::disableCamView_stateChanged(int state)
-{
-  if(state == Qt::Checked){
-    camViewEnable = false;
-  }else{
-    camViewEnable = true;
-  }
-  updateCameraDiagnostics();
-}
-
-void LtrGuiForm::disable3DView_stateChanged(int state)
-{
-  if(state == Qt::Checked){
-    glw->close_widget();
-  }else{
-    glw->prepare_widget();
-  }
 }
 
 void LtrGuiForm::previewModeChanged(int index)
@@ -240,7 +194,6 @@ void LtrGuiForm::updateCameraDiagnostics()
   QString deviceId;
   QString deviceSection;
   QString modelSection;
-  QString modelType = QString::fromUtf8("Unknown");
   QString modelLabel = QString::fromUtf8("Unknown");
   QStringList parts;
 
@@ -255,17 +208,10 @@ void LtrGuiForm::updateCameraDiagnostics()
 
   if(PREF.getActiveModel(modelSection)){
     modelLabel = modelSection;
-    QString tmp;
-    if(PREF.getKeyVal(modelSection, QString::fromUtf8("Model-type"), tmp)){
-      modelType = tmp;
-    }
   }
   parts << QString::fromUtf8("Model: %1").arg(modelLabel);
 
   QString diag = parts.join(QString::fromUtf8(" | "));
-  diag += QString::fromUtf8("\n");
-  diag += cameraViewModeText(devType, modelType);
-  diag += QString::fromUtf8(" Preview mode: %1.").arg(previewModeText());
   if(!latestCameraDiag.isEmpty()){
     diag += QString::fromUtf8("\n");
     diag += latestCameraDiag;
@@ -274,16 +220,7 @@ void LtrGuiForm::updateCameraDiagnostics()
       diag += latestCameraDiag2;
     }
   }
-  if(!camViewEnable){
-    diag += QString::fromUtf8(" Camera View is currently disabled.");
-  }
   ui.cameraStatus->setText(diag);
-}
-
-QString LtrGuiForm::previewModeText() const
-{
-  return showProcessedView ? QString::fromUtf8("Processed mask")
-                           : QString::fromUtf8("Preview grayscale");
 }
 
 void LtrGuiForm::stateChanged(int current_state)
@@ -301,20 +238,6 @@ void LtrGuiForm::stateChanged(int current_state)
       stopPreviewTimers();
       break;
   }
-}
-
-void LtrGuiForm::closeEvent(QCloseEvent *event)
-{
-  if(allowClose){
-    event->accept();
-  }else{
-    event->ignore();
-  }
-}
-
-void LtrGuiForm::allowCloseWindow()
-{
-  allowClose = true;
 }
 
 void LtrGuiForm::on_tabWidget_currentChanged(int index)
@@ -354,9 +277,6 @@ void CameraView::setProcessedView(bool processed)
 
 void CameraView::redraw()
 {
-  if(!camViewEnable){
-    return;
-  }
   buffer *b;
   buffering *buf = TRACKER.getBuffers(processedView);
   buffering *fallback = TRACKER.getBuffers(false);

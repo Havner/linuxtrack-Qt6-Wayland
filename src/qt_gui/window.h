@@ -4,7 +4,6 @@
  #include <QWidget>
  #include <QHBoxLayout>
  #include <QTimer>
- #include <QCheckBox>
  #include "tracker.h"
  
  class GLWidget;
@@ -14,7 +13,7 @@
   Q_OBJECT
 
  public:
-  Window(QWidget *t, QCheckBox *b);
+  Window(QWidget *t);
   ~Window();
   void prepare_widget();
   void close_widget();
@@ -29,7 +28,6 @@
   QTimer *timer;
   QWidget *tab;
   QHBoxLayout *mainLayout;
-  QCheckBox *control;
   bool constructed;
   bool inConstruction;
   linuxtrack_pose_t pose;

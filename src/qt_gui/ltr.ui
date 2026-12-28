@@ -210,13 +210,6 @@
              </item>
              <item>
               <layout class="QGridLayout" name="gridLayout_2">
-               <item row="0" column="0">
-                <widget class="QCheckBox" name="DisableCamView">
-                 <property name="text">
-                  <string>Disable camera view</string>
-                 </property>
-                </widget>
-               </item>
                <item row="1" column="1">
                 <widget class="QCheckBox" name="LegacyRotation">
                  <property name="text">
@@ -229,13 +222,6 @@
                  <property name="text">
                   <string>Use legacy pose computation method
   (weak perspective/Alter)</string>
-                 </property>
-                </widget>
-               </item>
-               <item row="0" column="1">
-                <widget class="QCheckBox" name="Disable3DView">
-                 <property name="text">
-                  <string>Disable 3D tracking preview</string>
                  </property>
                 </widget>
                </item>
@@ -489,6 +475,16 @@
       <widget class="QPushButton" name="HelpButton">
        <property name="text">
         <string>Help</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="TrackingWindowButton">
+       <property name="toolTip">
+        <string>Open the tracking window (camera and 3D previews; they run only while it is open)</string>
+       </property>
+       <property name="text">
+        <string>Tracking</string>
        </property>
       </widget>
      </item>

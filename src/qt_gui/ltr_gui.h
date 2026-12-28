@@ -6,6 +6,7 @@
 #endif
 
 #include <QCloseEvent>
+#include <QPointer>
 #include <QProcess>
 #include <linuxtrack.h>
 
@@ -43,6 +44,7 @@ private slots:
   void on_DefaultsButton_pressed();
   void on_DiscardChangesButton_pressed();
   void on_HelpButton_pressed();
+  void on_TrackingWindowButton_pressed();
   void on_LtrTab_currentChanged(int index);
   void trackerStateHandler(linuxtrack_state_type current_state);
   void on_LegacyPose_stateChanged(int state);
@@ -74,7 +76,7 @@ private slots:
 
 private:
   Ui::LinuxtrackMainForm ui;
-  LtrGuiForm *showWindow;
+  QPointer<LtrGuiForm> showWindow; // optional; deletes itself on close
   LtrDevHelp *helper;
   DeviceSetup *ds;
   ModelEdit *me;

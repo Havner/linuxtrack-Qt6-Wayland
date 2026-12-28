@@ -2,7 +2,6 @@
 #define LTR_SHOW__H
 
 #include "ui_ltr_gui.h"
-#include "ui_ltr.h"
 #include <linuxtrack.h>
 #include "cal.h"
 #include <QThread>
@@ -41,23 +40,21 @@ class LtrGuiForm : public QWidget
 {
    Q_OBJECT
   public:
-   LtrGuiForm(const Ui::LinuxtrackMainForm &tmp_gui, QSettings &settings);
+   // Optional window with the tracking previews (camera view, 3D view). It is
+   // created when opened and deleted when closed (Qt::WA_DeleteOnClose), so
+   // the previews run only while it exists; tracking is controlled from the
+   // main window.
+   LtrGuiForm(QWidget *parent = nullptr);
    ~LtrGuiForm();
-   void allowCloseWindow();
-   void StorePrefs(QSettings &settings);
   public slots:
    void update();
    void updateFps();
     
   private slots:
-   void disableCamView_stateChanged(int state);
-   void disable3DView_stateChanged(int state);
    void previewModeChanged(int index);
    void stateChanged(int current_state);
    void newFrameDelivered(struct frame_type *frame);
    void on_tabWidget_currentChanged(int index);
-  protected:
-   void closeEvent(QCloseEvent *event);
   private:
    Ui::Ltr_gui ui;
    Window *glw;
@@ -65,14 +62,11 @@ class LtrGuiForm : public QWidget
    QTimer *fpsTimer;
    QElapsedTimer *stopwatch;
    CameraView *cv;
-   bool allowClose;
    float fps;
-   const Ui::LinuxtrackMainForm &main_gui;
    void updateCameraDiagnostics();
    void updateCameraDiagnostics(const struct frame_type *frame);
    void startPreviewTimers();
    void stopPreviewTimers();
-   QString previewModeText() const;
    QString latestCameraDiag;
    QString latestCameraDiag2;
 };

@@ -80,7 +80,6 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
 
   gui_settings = new QSettings(QString::fromUtf8("linuxtrack"),
                                QString::fromUtf8("ltr_gui"));
-  showWindow = new LtrGuiForm(ui, *gui_settings);
   helper = new LtrDevHelp();
   gui_settings->beginGroup(QString::fromUtf8("MainWindow"));
   resize(
@@ -90,12 +89,6 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
   news_serial = gui_settings->value(QString::fromUtf8("news"), -1).toInt();
   showWineWarning =
       gui_settings->value(QString::fromUtf8("wine_warning"), true).toBool();
-  gui_settings->endGroup();
-  gui_settings->beginGroup(QString::fromUtf8("TrackingWindow"));
-  showWindow->resize(
-      gui_settings->value(QString::fromUtf8("size"), QSize(800, 600)).toSize());
-  showWindow->move(
-      gui_settings->value(QString::fromUtf8("pos"), QPoint(0, 0)).toPoint());
   gui_settings->endGroup();
   gui_settings->beginGroup(QString::fromUtf8("HelperWindow"));
   helper->resize(
@@ -191,7 +184,6 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
 void LinuxtrackGui::show() {
   ds = new DeviceSetup(grd, ui.DeviceSetupSite, this);
   ui.DeviceSetupSite->insertWidget(0, ds);
-  showWindow->show();
   QString dbg = QProcessEnvironment::systemEnvironment().value(
       QString::fromUtf8("LINUXTRACK_DBG"));
   if (dbg.contains(QChar::fromLatin1('d'))) {
@@ -220,8 +212,7 @@ LinuxtrackGui::~LinuxtrackGui() {
   PrefProxy::ClosePrefs();
   delete pi;
   pi = nullptr;
-  delete showWindow;
-  showWindow = nullptr;
+  delete showWindow; // QPointer: null if it was closed
   delete me;
   me = nullptr;
   delete helper;
@@ -266,10 +257,6 @@ void LinuxtrackGui::closeEvent(QCloseEvent *event) {
   gui_settings->setValue(QString::fromUtf8("news"), NEWS_SERIAL);
   gui_settings->setValue(QString::fromUtf8("wine_warning"), showWineWarning);
   gui_settings->endGroup();
-  gui_settings->beginGroup(QString::fromUtf8("TrackingWindow"));
-  gui_settings->setValue(QString::fromUtf8("size"), showWindow->size());
-  gui_settings->setValue(QString::fromUtf8("pos"), showWindow->pos());
-  gui_settings->endGroup();
   gui_settings->beginGroup(QString::fromUtf8("HelperWindow"));
   gui_settings->setValue(QString::fromUtf8("size"), helper->size());
   gui_settings->setValue(QString::fromUtf8("pos"), helper->pos());
@@ -279,9 +266,9 @@ void LinuxtrackGui::closeEvent(QCloseEvent *event) {
                          PROFILE.getCurrentProfileName());
   gui_settings->endGroup();
   HelpViewer::StorePrefs(*gui_settings);
-  showWindow->StorePrefs(*gui_settings);
-  showWindow->allowCloseWindow();
-  showWindow->close();
+  if (showWindow) {
+    showWindow->close(); // stores its own geometry and preview mode
+  }
   helper->close();
   lv->close();
   ps->close();
@@ -338,6 +325,15 @@ void LinuxtrackGui::on_DiscardChangesButton_pressed() {
 }
 
 void LinuxtrackGui::on_HelpButton_pressed() { HelpViewer::ShowWindow(); }
+
+void LinuxtrackGui::on_TrackingWindowButton_pressed() {
+  if (!showWindow) {
+    showWindow = new LtrGuiForm();
+  }
+  showWindow->show();
+  showWindow->raise();
+  showWindow->activateWindow();
+}
 
 void LinuxtrackGui::on_LtrTab_currentChanged(int index) {
   switch (index) {

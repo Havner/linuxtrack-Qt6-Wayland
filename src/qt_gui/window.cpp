@@ -6,8 +6,8 @@
 #include <iostream>
 #include <ltlib.h>
 
-Window::Window(QWidget *t, QCheckBox *b)
-    : glWidget(nullptr), tab(t), mainLayout(nullptr), control(b), constructed(false)
+Window::Window(QWidget *t)
+    : glWidget(nullptr), timer(nullptr), tab(t), mainLayout(nullptr), constructed(false)
 
 {
   dynamic_cast<QTabWidget *>(tab)->setTabEnabled(1, false);
@@ -17,12 +17,8 @@ Window::Window(QWidget *t, QCheckBox *b)
 Window::~Window() { close_widget(); }
 
 void Window::prepare_widget() {
-  if (control->checkState() == Qt::Checked) {
-    return;
-  }
   if (!constructed) {
     inConstruction = true;
-    control->setEnabled(false);
     dynamic_cast<QTabWidget *>(tab)->setTabEnabled(1, false);
     glWidget = new GLWidget;
     mainLayout = new QHBoxLayout;
@@ -52,11 +48,9 @@ void Window::close_widget() {
                SLOT(newPose(linuxtrack_full_pose_t *, linuxtrack_pose_t *,
                             linuxtrack_pose_t *)));
 
-    control->setEnabled(false);
     timer->stop();
     dynamic_cast<QTabWidget *>(tab)->setTabEnabled(1, false);
     constructed = false;
-    control->setEnabled(true);
   }
   if (mainLayout != nullptr) {
     delete mainLayout;
@@ -73,7 +67,6 @@ void Window::start_widget() {
   dynamic_cast<QTabWidget *>(tab)->setTabEnabled(1, true);
   inConstruction = false;
   constructed = true;
-  control->setEnabled(true);
 }
 
 void Window::newPose(linuxtrack_full_pose_t *raw, linuxtrack_pose_t *unfiltered,
