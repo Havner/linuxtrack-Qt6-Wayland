@@ -59,6 +59,7 @@ private slots:
   void stopUdpStack();
   void stopTrackingHelpers();
   void on_NativeHotkeysCheck_toggled(bool checked);
+  void on_UdpBridgeCheck_toggled(bool checked);
   void updateUdpStatus(bool running);
   void on_NativeHotkeysConfigButton_pressed();
   void updateHotkeyStatus();

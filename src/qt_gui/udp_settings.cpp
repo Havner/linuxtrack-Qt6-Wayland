@@ -27,14 +27,8 @@ UdpSettings::UdpSettings(UdpBridge *b, QWidget *parent)
     connect(ui->recenterButton, &QPushButton::clicked, this, &UdpSettings::onRecenterClicked);
     connect(ui->pauseButton, &QPushButton::clicked, this, &UdpSettings::onPauseClicked);
     connect(ui->installWineButton, &QPushButton::clicked, this, &UdpSettings::onInstallWineClicked);
-    connect(ui->startStopButton, &QPushButton::clicked, this, &UdpSettings::onStartStopClicked);
-    if (bridge) {
-        // Follow the real ltr_udp state (GUI tracking start/stop, ltr_udp exiting).
-        connect(bridge, &UdpBridge::statusChanged, this, &UdpSettings::updateStatus);
-    }
     
     loadSettings();
-    updateStatus();
 }
 
 UdpSettings::~UdpSettings()
@@ -50,7 +44,6 @@ void UdpSettings::loadSettings()
     ui->ipEdit->setText(settings.value(QString::fromLatin1("TargetIP"), QString::fromLatin1("127.0.0.1")).toString());
     ui->portSpinBox->setValue(settings.value(QString::fromLatin1("Port"), 4242).toInt());
     ui->protocolCombo->setCurrentIndex(settings.value(QString::fromLatin1("Protocol"), 0).toInt());
-    ui->autoStartCheck->setChecked(settings.value(QString::fromLatin1("AutoStart"), true).toBool());
     
     // Wine hotkey defaults (template for ltr_hotkeys.ini in new prefixes)
     QString recenterKey = settings.value(QString::fromLatin1("RecenterKey"), QString::fromLatin1("F12")).toString();
@@ -69,7 +62,6 @@ void UdpSettings::saveSettings()
     settings.setValue(QString::fromLatin1("TargetIP"), ui->ipEdit->text());
     settings.setValue(QString::fromLatin1("Port"), ui->portSpinBox->value());
     settings.setValue(QString::fromLatin1("Protocol"), ui->protocolCombo->currentIndex());
-    settings.setValue(QString::fromLatin1("AutoStart"), ui->autoStartCheck->isChecked());
     
     // Wine hotkey defaults (template for ltr_hotkeys.ini in new prefixes)
     settings.setValue(QString::fromLatin1("RecenterKey"), ui->recenterKeyEdit->keySequence().toString());
@@ -91,11 +83,6 @@ int UdpSettings::targetPort() const
 UdpBridge::Protocol UdpSettings::protocol() const
 {
     return static_cast<UdpBridge::Protocol>(ui->protocolCombo->currentIndex());
-}
-
-bool UdpSettings::autoStart() const
-{
-    return ui->autoStartCheck->isChecked();
 }
 
 void UdpSettings::accept()
@@ -385,36 +372,6 @@ void UdpSettings::saveHotkeyIniFile()
         out << QString::fromLatin1("Recenter=") << recenterVk << QString::fromLatin1("\n");
         out << QString::fromLatin1("Pause=") << pauseVk << QString::fromLatin1("\n");
         file.close();
-    }
-}
-
-void UdpSettings::onStartStopClicked()
-{
-    if (bridge && bridge->isRunning()) {
-        emit stopStackRequested();
-    } else {
-        // Apply current settings, then let the main window start ltr_udp. Its slave
-        // attaches to the GUI when GUI tracking runs, otherwise it starts the
-        // standalone ltr_server1 master by itself.
-        saveSettings();
-        saveHotkeyIniFile();
-        if (bridge) {
-            bridge->setTarget(targetIp(), targetPort());
-            bridge->setProtocol(protocol());
-        }
-        emit startStackRequested();
-    }
-    updateStatus();
-}
-
-void UdpSettings::updateStatus()
-{
-    if (bridge && bridge->isRunning()) {
-        ui->startStopButton->setText(QString::fromLatin1("Stop UDP Stack"));
-        ui->statusLabel->setText(QString::fromLatin1("UDP Bridge status: Running"));
-    } else {
-        ui->startStopButton->setText(QString::fromLatin1("Start UDP Stack"));
-        ui->statusLabel->setText(QString::fromLatin1("UDP Bridge status: Stopped"));
     }
 }
 

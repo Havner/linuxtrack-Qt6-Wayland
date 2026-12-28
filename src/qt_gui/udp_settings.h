@@ -23,22 +23,14 @@ public:
     QString targetIp() const;
     int targetPort() const;
     UdpBridge::Protocol protocol() const;
-    bool autoStart() const;
 
 public slots:
     void accept() override;
-
-signals:
-    // Handled by the main window, which owns ltr_udp (UdpBridge).
-    void startStackRequested();
-    void stopStackRequested();
 
 private slots:
     void onRecenterClicked();
     void onPauseClicked();
     void onInstallWineClicked();
-    void onStartStopClicked();
-    void updateStatus();
 
 private:
     Ui::UdpSettingsDialog *ui;

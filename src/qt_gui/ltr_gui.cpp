@@ -153,9 +153,11 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
       udpSettings.value(QString::fromLatin1("Port"), 4242).toInt());
   udpBridge->setProtocol(static_cast<UdpBridge::Protocol>(
       udpSettings.value(QString::fromLatin1("Protocol"), 0).toInt()));
-  // The old "Enable UDP Bridge" checkbox is gone; the label below shows the
-  // real ltr_udp state instead. Drop its stale setting.
+  // "Run ltr_udp with tracking" = UDP/AutoStart. The old "Enable UDP Bridge"
+  // setting (UDP/Enabled) is no longer used.
   udpSettings.remove(QString::fromLatin1("Enabled"));
+  ui.UdpBridgeCheck->setChecked(
+      udpSettings.value(QString::fromLatin1("AutoStart"), true).toBool());
   udpSettings.endGroup();
   QObject::connect(udpBridge, &UdpBridge::statusChanged, this,
                    &LinuxtrackGui::updateUdpStatus);
@@ -371,20 +373,13 @@ void LinuxtrackGui::trackerStateHandler(linuxtrack_state_type current_state) {
       if (ui.NativeHotkeysCheck->isChecked()) {
         startHotkeyDaemon(); // no-op when already running
       }
-      QSettings settings(QString::fromLatin1("linuxtrack"),
-                         QString::fromLatin1("ltr_gui"));
-      settings.beginGroup(QString::fromLatin1("UDP"));
-      bool autoStart =
-          settings.value(QString::fromLatin1("AutoStart"), true).toBool();
-      settings.endGroup();
-
-      if (autoStart) {
+      if (ui.UdpBridgeCheck->isChecked()) {
         startUdpStack(); // no-op when already running
       }
     }
     break;
   default:
-    // GUI tracking stopped: stop ltr_udp (whoever started it) and ltr_hotkeyd.
+    // GUI tracking stopped: stop ltr_udp and ltr_hotkeyd.
     guiTracking = false;
     stopTrackingHelpers();
     // ui.DeviceSelector->setEnabled(true);
@@ -399,9 +394,9 @@ void LinuxtrackGui::trackerStateHandler(linuxtrack_state_type current_state) {
   }
 }
 
-// UDP stack = ltr_udp (via UdpBridge). Started on GUI tracking start (if
-// AutoStart) or from the UDP dialog; ltr_udp's slave ltr_server1 attaches to
-// the GUI when it tracks, otherwise starts the standalone master itself.
+// UDP stack = ltr_udp (via UdpBridge). Runs only with GUI tracking, like
+// ltr_hotkeyd: ltr_udp's slave then attaches to the GUI master; started
+// without one it would start a standalone ltr_server1 master of its own.
 void LinuxtrackGui::startUdpStack() {
   if (udpBridge) {
     udpBridge->start();
@@ -436,10 +431,23 @@ void LinuxtrackGui::on_NativeHotkeysCheck_toggled(bool checked) {
   }
 }
 
+void LinuxtrackGui::on_UdpBridgeCheck_toggled(bool checked) {
+  if (guiInit) {
+    return;
+  }
+  QSettings settings(QString::fromLatin1("linuxtrack"),
+                     QString::fromLatin1("ltr_gui"));
+  settings.setValue(QString::fromLatin1("UDP/AutoStart"), checked);
+  if (checked && guiTracking) {
+    startUdpStack();
+  } else if (!checked) {
+    stopUdpStack();
+  }
+}
+
 void LinuxtrackGui::updateUdpStatus(bool running) {
-  ui.UdpStatusLabel->setText(running
-                                 ? QString::fromUtf8("UDP Bridge status: Running")
-                                 : QString::fromUtf8("UDP Bridge status: Stopped"));
+  ui.UdpStatusLabel->setText(running ? QString::fromUtf8("Status: Running")
+                                     : QString::fromUtf8("Status: Stopped"));
 }
 
 void LinuxtrackGui::on_LegacyPose_stateChanged(int state) {
@@ -524,10 +532,6 @@ void LinuxtrackGui::onLALClicked() {
 
 void LinuxtrackGui::on_UdpSettingsButton_pressed() {
   UdpSettings dialog(udpBridge, this);
-  connect(&dialog, &UdpSettings::startStackRequested, this,
-          &LinuxtrackGui::startUdpStack);
-  connect(&dialog, &UdpSettings::stopStackRequested, this,
-          &LinuxtrackGui::stopUdpStack);
   dialog.exec();
 }
 
