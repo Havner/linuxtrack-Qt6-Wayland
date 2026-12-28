@@ -45,17 +45,11 @@ class LtrGuiForm : public QWidget
    ~LtrGuiForm();
    void allowCloseWindow();
    void StorePrefs(QSettings &settings);
-   void startTracking();  // Public method for autostart
   public slots:
    void update();
    void updateFps();
     
   private slots:
-   void on_startButton_pressed();
-   void on_recenterButton_pressed();
-   void on_pauseButton_pressed();
-   void on_wakeButton_pressed();
-   void on_stopButton_pressed();
    void disableCamView_stateChanged(int state);
    void disable3DView_stateChanged(int state);
    void previewModeChanged(int index);
@@ -76,9 +70,8 @@ class LtrGuiForm : public QWidget
    const Ui::LinuxtrackMainForm &main_gui;
    void updateCameraDiagnostics();
    void updateCameraDiagnostics(const struct frame_type *frame);
-   void trackerStopped();
-   void trackerRunning();
-   void trackerPaused();
+   void startPreviewTimers();
+   void stopPreviewTimers();
    QString previewModeText() const;
    QString latestCameraDiag;
    QString latestCameraDiag2;

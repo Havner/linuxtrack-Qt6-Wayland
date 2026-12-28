@@ -96,7 +96,6 @@ LtrGuiForm::LtrGuiForm(const Ui::LinuxtrackMainForm &tmp_gui, QSettings &setting
   ui.setupUi(this);
   cv = new CameraView(label);
   ui.pix_box->addWidget(cv);
-  trackerStopped();
   settings.beginGroup(QString::fromUtf8("TrackingWindow"));
   camViewEnable = ! settings.value(QString::fromUtf8("camera_view"), false).toBool();
   bool check3DV = settings.value(QString::fromUtf8("3D_view"), false).toBool();
@@ -134,9 +133,6 @@ LtrGuiForm::LtrGuiForm(const Ui::LinuxtrackMainForm &tmp_gui, QSettings &setting
 //Assuming that frame dimensions can't change while running!!!
 void LtrGuiForm::newFrameDelivered(struct frame_type *frame)
 {
-  if(cnt == 0){
-    TRACKER.recenter();
-  }
   ++cnt;
   ++frames;
   updateCameraDiagnostics(frame);
@@ -174,39 +170,19 @@ void LtrGuiForm::StorePrefs(QSettings &settings)
 
 
 
-void LtrGuiForm::on_startButton_pressed()
+// The preview timers (frame/fps status, camera redraw) follow the tracker
+// state; tracking itself is started and stopped from the main window.
+void LtrGuiForm::startPreviewTimers()
 {
-  timer->start(50);
-  fpsTimer->start(250);
-  stopwatch->start();
-  static QString sec(QString::fromUtf8("Default"));
-  TRACKER.start(sec);
+  if(!timer->isActive()){
+    timer->start(50);
+    fpsTimer->start(250);
+    stopwatch->start();
+  }
 }
 
-void LtrGuiForm::startTracking()
+void LtrGuiForm::stopPreviewTimers()
 {
-  on_startButton_pressed();
-}
-
-void LtrGuiForm::on_recenterButton_pressed()
-{
-  TRACKER.recenter();
-}
-
-void LtrGuiForm::on_pauseButton_pressed()
-{
-  TRACKER.pause();
-}
-
-void LtrGuiForm::on_wakeButton_pressed()
-{
-  TRACKER.wakeup();
-}
-
-
-void LtrGuiForm::on_stopButton_pressed()
-{
-  TRACKER.stop();
   timer->stop();
   fpsTimer->stop();
 }
@@ -316,45 +292,15 @@ void LtrGuiForm::stateChanged(int current_state)
   switch(current_state){
     case INITIALIZING:
     case RUNNING:
-      trackerRunning();
-      break;
     case PAUSED:
-      trackerPaused();
+      running = true;
+      startPreviewTimers();
       break;
     default:
-      trackerStopped();
+      running = false;
+      stopPreviewTimers();
       break;
   }
-}
-
-void LtrGuiForm::trackerStopped()
-{
-  running = false;
-  ui.startButton->setDisabled(false);
-  ui.pauseButton->setDisabled(true);
-  ui.wakeButton->setDisabled(true);
-  ui.stopButton->setDisabled(true);
-  ui.recenterButton->setDisabled(true);
-}
-
-void LtrGuiForm::trackerRunning()
-{
-  running = true;
-  ui.startButton->setDisabled(true);
-  ui.pauseButton->setDisabled(false);
-  ui.wakeButton->setDisabled(true);
-  ui.stopButton->setDisabled(false);
-  ui.recenterButton->setDisabled(false);
-}
-
-void LtrGuiForm::trackerPaused()
-{
-  running = true;
-  ui.startButton->setDisabled(true);
-  ui.pauseButton->setDisabled(true);
-  ui.wakeButton->setDisabled(false);
-  ui.stopButton->setDisabled(false);
-  ui.recenterButton->setDisabled(true);
 }
 
 void LtrGuiForm::closeEvent(QCloseEvent *event)

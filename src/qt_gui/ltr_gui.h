@@ -63,6 +63,14 @@ private slots:
   void updateUdpStatus(bool running);
   void on_NativeHotkeysConfigButton_pressed();
   void updateHotkeyStatus();
+  void startTracking();
+  void on_StartButton_pressed();
+  void on_RecenterButton_pressed();
+  void on_PauseButton_pressed();
+  void on_ResumeButton_pressed();
+  void on_StopButton_pressed();
+  void updateTrackingControls(int current_state);
+  void firstFrameRecenter(struct frame_type *frame);
 
 private:
   Ui::LinuxtrackMainForm ui;

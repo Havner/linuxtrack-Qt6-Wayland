@@ -69,6 +69,10 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
                    SLOT(trackerStateHandler(linuxtrack_state_type)));
   QObject::connect(&TRACKER, SIGNAL(quitRequest()), this,
                    SLOT(stopTrackingHelpers()));
+  QObject::connect(&TRACKER, SIGNAL(stateChanged(int)), this,
+                   SLOT(updateTrackingControls(int)));
+  QObject::connect(&TRACKER, SIGNAL(newFrame(struct frame_type *)), this,
+                   SLOT(firstFrameRecenter(struct frame_type *)));
   QObject::connect(&zipper, SIGNAL(finished(int, QProcess::ExitStatus)), this,
                    SLOT(logsPackaged(int, QProcess::ExitStatus)));
   ui.ModelEditSite->addWidget(me);
@@ -179,6 +183,7 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
     ui.NativeHotkeysCheck->setChecked(hkSettings.value(newKey, false).toBool());
   }
   updateHotkeyStatus();
+  updateTrackingControls(STOPPED);
 
   guiInit = false;
 }
@@ -207,7 +212,7 @@ void LinuxtrackGui::show() {
   if (m_autostart) {
     ltr_int_log_message("Autostart: triggering tracking start\n");
     // Use a single-shot timer to start tracking after event loop begins
-    QTimer::singleShot(500, showWindow, &LtrGuiForm::startTracking);
+    QTimer::singleShot(500, this, &LinuxtrackGui::startTracking);
   }
 }
 
@@ -531,6 +536,55 @@ void LinuxtrackGui::onLALClicked() {
 }
 
 #include "moc_ltr_gui.cpp"
+
+// Tracking controls (moved here from the tracking window).
+void LinuxtrackGui::startTracking() {
+  static QString sec(QString::fromUtf8("Default"));
+  TRACKER.start(sec);
+}
+
+void LinuxtrackGui::on_StartButton_pressed() { startTracking(); }
+
+void LinuxtrackGui::on_RecenterButton_pressed() { TRACKER.recenter(); }
+
+void LinuxtrackGui::on_PauseButton_pressed() { TRACKER.pause(); }
+
+void LinuxtrackGui::on_ResumeButton_pressed() { TRACKER.wakeup(); }
+
+void LinuxtrackGui::on_StopButton_pressed() { TRACKER.stop(); }
+
+void LinuxtrackGui::updateTrackingControls(int current_state) {
+  bool stopped = false, paused = false;
+  switch (current_state) {
+  case INITIALIZING:
+  case RUNNING:
+    break;
+  case PAUSED:
+    paused = true;
+    break;
+  default:
+    stopped = true;
+    break;
+  }
+  ui.StartButton->setEnabled(stopped);
+  ui.RecenterButton->setEnabled(!stopped && !paused);
+  ui.PauseButton->setEnabled(!stopped && !paused);
+  ui.ResumeButton->setEnabled(paused);
+  ui.StopButton->setEnabled(!stopped);
+  ui.TrackingStatus->setText(stopped  ? QString::fromUtf8("Status: Stopped")
+                             : paused ? QString::fromUtf8("Status: Paused")
+                                      : QString::fromUtf8("Status: Running"));
+}
+
+// Recenter on the first frame delivered, as the tracking window used to.
+void LinuxtrackGui::firstFrameRecenter(struct frame_type *frame) {
+  (void)frame;
+  static bool first = true;
+  if (first) {
+    first = false;
+    TRACKER.recenter();
+  }
+}
 
 void LinuxtrackGui::on_UdpSettingsButton_pressed() {
   UdpSettings dialog(udpBridge, this);
