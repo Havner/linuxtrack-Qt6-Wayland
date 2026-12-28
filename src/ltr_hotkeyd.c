@@ -27,6 +27,7 @@
 #ifdef HAVE_WAYLAND
 #include <gio/gio.h>
 #include <glib.h>
+#include <glib-unix.h>
 #endif
 
 /* Linuxtrack client API */
@@ -197,6 +198,11 @@ static bool parse_key_sequence(const char *seq, KeySym *keysym,
   return *keysym != NoSymbol && *keysym != 0;
 }
 
+/* Configured keys as written by ltr_hotkey_gui (Qt QKeySequence strings),
+ * used as the preferred triggers of the Wayland portal shortcuts. */
+static char cfg_recenter_key[64] = "F12";
+static char cfg_pause_key[64] = "Pause";
+
 /* Read config from QSettings file */
 static void load_config(void) {
   char config_path[512];
@@ -241,6 +247,7 @@ static void load_config(void) {
     unsigned int modifiers;
 
     if (strcmp(key, "recenter_key") == 0) {
+      snprintf(cfg_recenter_key, sizeof(cfg_recenter_key), "%s", value);
       if (parse_key_sequence(value, &keysym, &modifiers)) {
         hotkeys[0].keysym = keysym;
         hotkeys[0].modifiers = modifiers;
@@ -248,6 +255,7 @@ static void load_config(void) {
                 modifiers);
       }
     } else if (strcmp(key, "pause_key") == 0) {
+      snprintf(cfg_pause_key, sizeof(cfg_pause_key), "%s", value);
       if (parse_key_sequence(value, &keysym, &modifiers)) {
         hotkeys[1].keysym = keysym;
         hotkeys[1].modifiers = modifiers;
@@ -422,52 +430,103 @@ static int run_x11_daemon(void) {
 }
 
 #ifdef HAVE_WAYLAND
+/*
+ * Wayland backend: org.freedesktop.portal.GlobalShortcuts.
+ *
+ * Flow: register the app id (host apps have none otherwise), CreateSession,
+ * BindShortcuts (GNOME asks the user to confirm/assign the keys the first
+ * time and remembers them per app), then Activated signals. Portal methods
+ * answer through a Request object; its path is predicted from handle_token
+ * and subscribed to before the call, so the Response cannot be missed.
+ */
+#define LTR_PORTAL_BUS "org.freedesktop.portal.Desktop"
+#define LTR_PORTAL_PATH "/org/freedesktop/portal/desktop"
+#define LTR_PORTAL_GS "org.freedesktop.portal.GlobalShortcuts"
+#define LTR_APP_ID "linuxtrack" /* matches linuxtrack.desktop */
+
+static GMainLoop *wl_loop = NULL;
+static GDBusConnection *wl_conn = NULL;
+static gchar *wl_session = NULL;
+
+static gboolean on_unix_signal(gpointer data) {
+    (void)data;
+    log_msg("Signal received, quitting.");
+    if (wl_loop) {
+        g_main_loop_quit(wl_loop);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static gchar *request_path(const char *token) {
+    const char *unique = g_dbus_connection_get_unique_name(wl_conn); /* ":1.42" */
+    gchar *sender = g_strdup(unique + 1);
+    g_strdelimit(sender, ".", '_');
+    gchar *path = g_strdup_printf(LTR_PORTAL_PATH "/request/%s/%s", sender, token);
+    g_free(sender);
+    return path;
+}
+
+/* Qt key sequence ("Ctrl+Shift+F12") -> XDG shortcut trigger ("CTRL+SHIFT+F12") */
+static gchar *qt_to_xdg_trigger(const char *qt) {
+    gchar **parts = g_strsplit(qt, "+", -1);
+    guint n = g_strv_length(parts);
+    GString *out = g_string_new(NULL);
+    for (guint i = 0; i < n; ++i) {
+        const char *p = parts[i];
+        if (i + 1 < n) {
+            if (g_ascii_strcasecmp(p, "Ctrl") == 0) p = "CTRL";
+            else if (g_ascii_strcasecmp(p, "Alt") == 0) p = "ALT";
+            else if (g_ascii_strcasecmp(p, "Shift") == 0) p = "SHIFT";
+            else if (g_ascii_strcasecmp(p, "Meta") == 0) p = "LOGO";
+        }
+        if (out->len > 0) {
+            g_string_append_c(out, '+');
+        }
+        g_string_append(out, p);
+    }
+    g_strfreev(parts);
+    return g_string_free(out, FALSE);
+}
+
+static guint subscribe_response(const char *path, GDBusSignalCallback cb) {
+    return g_dbus_connection_signal_subscribe(wl_conn, LTR_PORTAL_BUS,
+                                              "org.freedesktop.portal.Request",
+                                              "Response", path, NULL,
+                                              G_DBUS_SIGNAL_FLAGS_NO_MATCH_RULE,
+                                              cb, NULL, NULL);
+}
+
 static void on_shortcut_activated(GDBusConnection *connection,
-                                 const gchar *sender_name,
-                                 const gchar *object_path,
-                                 const gchar *interface_name,
-                                 const gchar *signal_name,
-                                 GVariant *parameters,
-                                 gpointer user_data) {
+                                  const gchar *sender_name,
+                                  const gchar *object_path,
+                                  const gchar *interface_name,
+                                  const gchar *signal_name,
+                                  GVariant *parameters,
+                                  gpointer user_data) {
     (void)connection; (void)sender_name; (void)object_path;
     (void)interface_name; (void)signal_name; (void)user_data;
 
-    log_msg("Shortcut signal received: %s.%s", interface_name, signal_name);
-
-    const gchar *shortcut_id = NULL;
-    const gchar *session_handle = NULL;
-    guint64 timestamp = 0;
-    GVariantIter *options = NULL;
-    
-    /* Try to parse signature (osta{sv}) - found on some systems like KDE */
-    if (g_variant_is_of_type(parameters, G_VARIANT_TYPE("(osta{sv})"))) {
-        g_variant_get(parameters, "(&o&sta{sv})", &session_handle, &shortcut_id, &timestamp, &options);
-        log_msg("Wayland shortcut activated: %s (session: %s, ts: %lu)", shortcut_id, session_handle, timestamp);
-        if (strcmp(shortcut_id, "recenter") == 0) {
-            action_recenter();
-        } else if (strcmp(shortcut_id, "toggle_pause") == 0) {
-            action_toggle_pause();
-        }
-        g_variant_iter_free(options);
-    } 
-    /* Fallback to (osa{sv}) as per spec */
-    else if (g_variant_is_of_type(parameters, G_VARIANT_TYPE("(osa{sv})"))) {
-        g_variant_get(parameters, "(&o&sa{sv})", &session_handle, &shortcut_id, &options);
-        log_msg("Wayland shortcut activated: %s (session: %s)", shortcut_id, session_handle);
-        if (strcmp(shortcut_id, "recenter") == 0) {
-            action_recenter();
-        } else if (strcmp(shortcut_id, "toggle_pause") == 0) {
-            action_toggle_pause();
-        }
-        g_variant_iter_free(options);
-    }
-    else {
-        log_msg("Received shortcut signal with unknown signature: %s", 
+    if (!g_variant_is_of_type(parameters, G_VARIANT_TYPE("(osta{sv})"))) {
+        log_msg("Activated with unexpected signature %s",
                 g_variant_get_type_string(parameters));
+        return;
+    }
+    const gchar *session = NULL;
+    const gchar *id = NULL;
+    guint64 ts = 0;
+    g_variant_get(parameters, "(&o&sta{sv})", &session, &id, &ts, NULL);
+    if (wl_session == NULL || strcmp(session, wl_session) != 0) {
+        return; /* another session */
+    }
+    log_msg("Shortcut activated: %s", id);
+    if (strcmp(id, "recenter") == 0) {
+        action_recenter();
+    } else if (strcmp(id, "toggle_pause") == 0) {
+        action_toggle_pause();
     }
 }
 
-static void on_portal_response(GDBusConnection *connection,
+static void on_bind_response(GDBusConnection *connection,
                              const gchar *sender_name,
                              const gchar *object_path,
                              const gchar *interface_name,
@@ -475,149 +534,200 @@ static void on_portal_response(GDBusConnection *connection,
                              GVariant *parameters,
                              gpointer user_data) {
     (void)connection; (void)sender_name; (void)object_path;
-    (void)interface_name; (void)signal_name;
-    GDBusProxy *proxy = (GDBusProxy *)user_data;
-
+    (void)interface_name; (void)signal_name; (void)user_data;
     guint32 response;
     GVariant *results;
     g_variant_get(parameters, "(u@a{sv})", &response, &results);
-
-    if (response == 0) {
-        log_msg("Portal session created successfully.");
-        const gchar *session_handle = NULL;
-        if (g_variant_lookup(results, "session_handle", "&s", &session_handle)) {
-            log_msg("Session handle: %s", session_handle);
-
-            /* Build shortcuts */
-            GVariantBuilder shortcuts_builder;
-            g_variant_builder_init(&shortcuts_builder, G_VARIANT_TYPE("a(sa{sv})"));
-
-            GVariantBuilder recenter_options;
-            g_variant_builder_init(&recenter_options, G_VARIANT_TYPE("a{sv}"));
-            g_variant_builder_add(&recenter_options, "{sv}", "description", g_variant_new_string("Recenter Tracking"));
-            g_variant_builder_add(&recenter_options, "{sv}", "preferred_trigger", g_variant_new_string("F12"));
-            g_variant_builder_add(&shortcuts_builder, "(sa{sv})", "recenter", &recenter_options);
-
-            GVariantBuilder pause_options;
-            g_variant_builder_init(&pause_options, G_VARIANT_TYPE("a{sv}"));
-            g_variant_builder_add(&pause_options, "{sv}", "description", g_variant_new_string("Toggle Tracking Pause"));
-            g_variant_builder_add(&pause_options, "{sv}", "preferred_trigger", g_variant_new_string("Pause"));
-            g_variant_builder_add(&shortcuts_builder, "(sa{sv})", "toggle_pause", &pause_options);
-
-            GVariantBuilder bind_opt_builder;
-            g_variant_builder_init(&bind_opt_builder, G_VARIANT_TYPE_VARDICT);
-
-            GError *error = NULL;
-            GVariant *res = g_dbus_proxy_call_sync(proxy, "BindShortcuts",
-                                               g_variant_new("(oa(sa{sv})sa{sv})",
-                                                           session_handle,
-                                                           &shortcuts_builder,
-                                                           "", /* parent window */
-                                                           &bind_opt_builder),
-                                               G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
-            if (res) {
-                log_msg("Shortcuts bound successfully.");
-                g_variant_unref(res);
-            } else {
-                log_msg("Failed to bind shortcuts: %s", error->message);
-                g_error_free(error);
+    if (response != 0) {
+        printf("ltr_hotkeyd: Shortcuts not bound (portal response %u; cancelled?)\n",
+               response);
+        g_variant_unref(results);
+        return;
+    }
+    GVariant *shortcuts = g_variant_lookup_value(results, "shortcuts",
+                                                 G_VARIANT_TYPE("a(sa{sv})"));
+    if (shortcuts) {
+        GVariantIter iter;
+        const gchar *id;
+        GVariant *opts;
+        g_variant_iter_init(&iter, shortcuts);
+        while (g_variant_iter_loop(&iter, "(&s@a{sv})", &id, &opts)) {
+            const gchar *desc = NULL;
+            if (!g_variant_lookup(opts, "trigger_description", "&s", &desc)) {
+                desc = "(not assigned)";
             }
+            printf("ltr_hotkeyd: %s = %s\n", id, desc);
         }
+        g_variant_unref(shortcuts);
+    }
+    printf("ltr_hotkeyd: Ready (Wayland portal). Keys can be changed in the "
+           "desktop's keyboard shortcut settings.\n");
+    g_variant_unref(results);
+}
+
+static void bind_shortcuts(void) {
+    gchar *recenter = qt_to_xdg_trigger(cfg_recenter_key);
+    gchar *pause = qt_to_xdg_trigger(cfg_pause_key);
+    log_msg("Preferred triggers: recenter=%s pause=%s", recenter, pause);
+
+    GVariantBuilder shortcuts;
+    g_variant_builder_init(&shortcuts, G_VARIANT_TYPE("a(sa{sv})"));
+    GVariantBuilder o1;
+    g_variant_builder_init(&o1, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&o1, "{sv}", "description", g_variant_new_string("Recenter tracking"));
+    g_variant_builder_add(&o1, "{sv}", "preferred_trigger", g_variant_new_string(recenter));
+    g_variant_builder_add(&shortcuts, "(sa{sv})", "recenter", &o1);
+    GVariantBuilder o2;
+    g_variant_builder_init(&o2, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&o2, "{sv}", "description", g_variant_new_string("Toggle tracking pause"));
+    g_variant_builder_add(&o2, "{sv}", "preferred_trigger", g_variant_new_string(pause));
+    g_variant_builder_add(&shortcuts, "(sa{sv})", "toggle_pause", &o2);
+    g_free(recenter);
+    g_free(pause);
+
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&opts, "{sv}", "handle_token", g_variant_new_string("ltr_bind"));
+
+    gchar *path = request_path("ltr_bind");
+    subscribe_response(path, on_bind_response);
+    g_free(path);
+
+    GError *error = NULL;
+    GVariant *res = g_dbus_connection_call_sync(
+        wl_conn, LTR_PORTAL_BUS, LTR_PORTAL_PATH, LTR_PORTAL_GS, "BindShortcuts",
+        g_variant_new("(oa(sa{sv})sa{sv})", wl_session, &shortcuts, "", &opts),
+        NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+    if (!res) {
+        fprintf(stderr, "ltr_hotkeyd: BindShortcuts failed: %s\n", error->message);
+        g_error_free(error);
+        g_main_loop_quit(wl_loop);
+        return;
+    }
+    g_variant_unref(res);
+}
+
+static void on_session_response(GDBusConnection *connection,
+                                const gchar *sender_name,
+                                const gchar *object_path,
+                                const gchar *interface_name,
+                                const gchar *signal_name,
+                                GVariant *parameters,
+                                gpointer user_data) {
+    (void)connection; (void)sender_name; (void)object_path;
+    (void)interface_name; (void)signal_name; (void)user_data;
+    guint32 response;
+    GVariant *results;
+    g_variant_get(parameters, "(u@a{sv})", &response, &results);
+    if (response != 0) {
+        fprintf(stderr, "ltr_hotkeyd: Portal session refused (response %u)\n", response);
+        g_variant_unref(results);
+        g_main_loop_quit(wl_loop);
+        return;
+    }
+    /* "s" per spec, "o" in some implementations */
+    GVariant *handle = g_variant_lookup_value(results, "session_handle", NULL);
+    if (handle && (g_variant_is_of_type(handle, G_VARIANT_TYPE_STRING) ||
+                   g_variant_is_of_type(handle, G_VARIANT_TYPE_OBJECT_PATH))) {
+        wl_session = g_strdup(g_variant_get_string(handle, NULL));
+        log_msg("Portal session: %s", wl_session);
+        bind_shortcuts();
     } else {
-        log_msg("Portal session creation denied or failed: %u", response);
+        fprintf(stderr, "ltr_hotkeyd: Portal session has no handle\n");
+        g_main_loop_quit(wl_loop);
+    }
+    if (handle) {
+        g_variant_unref(handle);
     }
     g_variant_unref(results);
 }
 
 int run_wayland_daemon(void) {
     GError *error = NULL;
-    GDBusConnection *conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
-    if (!conn) {
+    wl_conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
+    if (!wl_conn) {
         log_msg("Failed to connect to session bus: %s", error->message);
         g_error_free(error);
         return 1;
     }
 
-    /* Initialize Linuxtrack with specified profile */
+    /* Is there a GlobalShortcuts portal at all? */
+    GVariant *ver = g_dbus_connection_call_sync(
+        wl_conn, LTR_PORTAL_BUS, LTR_PORTAL_PATH, "org.freedesktop.DBus.Properties",
+        "Get", g_variant_new("(ss)", LTR_PORTAL_GS, "version"),
+        NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+    if (!ver) {
+        log_msg("GlobalShortcuts portal not available: %s", error->message);
+        g_error_free(error);
+        g_object_unref(wl_conn);
+        return 1;
+    }
+    g_variant_unref(ver);
+
+    /* Give this host (non-sandboxed) process an app id; must be the first
+     * portal call. Older portals lack the registry: carry on without it. */
+    GVariantBuilder reg_opts;
+    g_variant_builder_init(&reg_opts, G_VARIANT_TYPE_VARDICT);
+    GVariant *reg = g_dbus_connection_call_sync(
+        wl_conn, LTR_PORTAL_BUS, LTR_PORTAL_PATH, "org.freedesktop.host.portal.Registry",
+        "Register", g_variant_new("(sa{sv})", LTR_APP_ID, &reg_opts),
+        NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+    if (reg) {
+        g_variant_unref(reg);
+    } else {
+        log_msg("App id registration failed (continuing): %s", error->message);
+        g_clear_error(&error);
+    }
+
+    /* Tracking client for the actions */
     linuxtrack_state_type state = linuxtrack_init(profile_name);
     if (state < LINUXTRACK_OK) {
         fprintf(stderr, "Error: Cannot initialize Linuxtrack: %s\n", linuxtrack_explain(state));
-        g_object_unref(conn);
+        g_object_unref(wl_conn);
         return 1;
     }
 
-    GDBusProxy *proxy = g_dbus_proxy_new_sync(conn,
-                                           G_DBUS_PROXY_FLAGS_NONE,
-                                           NULL,
-                                           "org.freedesktop.portal.Desktop",
-                                           "/org/freedesktop/portal/desktop",
-                                           "org.freedesktop.portal.GlobalShortcuts",
-                                           NULL, &error);
-    if (!proxy) {
-        log_msg("GlobalShortcuts portal not available: %s", error->message);
-        g_error_free(error);
-        linuxtrack_shutdown();
-        g_object_unref(conn);
-        return 1;
-    }
+    wl_loop = g_main_loop_new(NULL, FALSE);
+    g_unix_signal_add(SIGINT, on_unix_signal, NULL);
+    g_unix_signal_add(SIGTERM, on_unix_signal, NULL);
 
-    log_msg("Connected to GlobalShortcuts portal.");
+    g_dbus_connection_signal_subscribe(wl_conn, LTR_PORTAL_BUS, LTR_PORTAL_GS,
+                                       "Activated", LTR_PORTAL_PATH, NULL,
+                                       G_DBUS_SIGNAL_FLAGS_NONE,
+                                       on_shortcut_activated, NULL, NULL);
 
-    /* Subscribing to Activated signal */
-    g_dbus_connection_signal_subscribe(conn,
-                                     NULL, /* Any sender */
-                                     "org.freedesktop.portal.GlobalShortcuts",
-                                     "Activated",
-                                     "/org/freedesktop/portal/desktop",
-                                     NULL,
-                                     G_DBUS_SIGNAL_FLAGS_NONE,
-                                     on_shortcut_activated,
-                                     NULL, NULL);
+    gchar *path = request_path("ltr_session");
+    subscribe_response(path, on_session_response);
+    g_free(path);
 
-    /* Create session */
-    GVariantBuilder opt_builder;
-    g_variant_builder_init(&opt_builder, G_VARIANT_TYPE_VARDICT);
-    g_variant_builder_add(&opt_builder, "{sv}", "session_handle_token", g_variant_new_string("linuxtrack"));
-    g_variant_builder_add(&opt_builder, "{sv}", "label", g_variant_new_string("LinuxTrack"));
-
-    GVariant *res = g_dbus_proxy_call_sync(proxy, "CreateSession",
-                                        g_variant_new("(a{sv})", &opt_builder),
-                                        G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE_VARDICT);
+    g_variant_builder_add(&opts, "{sv}", "handle_token", g_variant_new_string("ltr_session"));
+    g_variant_builder_add(&opts, "{sv}", "session_handle_token", g_variant_new_string("linuxtrack"));
+    GVariant *res = g_dbus_connection_call_sync(
+        wl_conn, LTR_PORTAL_BUS, LTR_PORTAL_PATH, LTR_PORTAL_GS, "CreateSession",
+        g_variant_new("(a{sv})", &opts), NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &error);
     if (!res) {
-        log_msg("Failed to create portal session: %s", error->message);
+        fprintf(stderr, "ltr_hotkeyd: CreateSession failed: %s\n", error->message);
         g_error_free(error);
-        g_object_unref(proxy);
         linuxtrack_shutdown();
-        g_object_unref(conn);
+        g_main_loop_unref(wl_loop);
+        g_object_unref(wl_conn);
         return 1;
     }
-
-    const gchar *request_handle;
-    g_variant_get(res, "(o)", &request_handle);
-    log_msg("Portal session request handle: %s", request_handle);
     g_variant_unref(res);
 
-    /* Subscribe to the Response signal for this request */
-    g_dbus_connection_signal_subscribe(conn,
-                                     "org.freedesktop.portal.Desktop",
-                                     "org.freedesktop.portal.Request",
-                                     "Response",
-                                     request_handle,
-                                     NULL,
-                                     G_DBUS_SIGNAL_FLAGS_NONE,
-                                     on_portal_response,
-                                     proxy, NULL);
+    printf("ltr_hotkeyd: Wayland backend, waiting for the portal...\n");
+    g_main_loop_run(wl_loop);
 
-    printf("ltr_hotkeyd: Wayland backend initialized. Waiting for portal triggers...\n");
-    printf("Note: You may need to configure shortcuts in your Desktop Settings (KDE/GNOME).\n");
-
-    GMainLoop *loop = g_main_loop_new(NULL, FALSE);
-    g_main_loop_run(loop);
-
-    g_main_loop_unref(loop);
-    g_object_unref(proxy);
+    printf("ltr_hotkeyd: Shutting down Wayland backend...\n");
+    g_main_loop_unref(wl_loop);
+    wl_loop = NULL;
+    g_free(wl_session);
+    wl_session = NULL;
     linuxtrack_shutdown();
-    g_object_unref(conn);
+    g_object_unref(wl_conn); /* closing the connection ends the portal session */
+    wl_conn = NULL;
     return 0;
 }
 #endif
@@ -625,7 +735,7 @@ int run_wayland_daemon(void) {
 static void print_usage(const char *progname) {
   printf("Usage: %s [OPTIONS]\n"
          "\n"
-         "Global hotkey daemon for Linuxtrack (X11 only).\n"
+         "Global hotkey daemon for Linuxtrack (X11, or Wayland via the desktop portal).\n"
          "\n"
          "Options:\n"
          "  --help, -h      Show this help message\n"

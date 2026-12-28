@@ -235,8 +235,13 @@ if(X11_FOUND AND NOT APPLE)
     add_executable(ltr_hotkeyd ltr_hotkeyd.c linuxtrack.c)
     target_include_directories(ltr_hotkeyd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ..)
     target_link_libraries(ltr_hotkeyd ${X11_LIBRARIES} ${LTR_LIBPTHREAD} ${LTR_LIBDL})
+    # Wayland: xdg-desktop-portal GlobalShortcuts over D-Bus (gio). These were
+    # tested but never looked up, so the Wayland backend was never built.
+    pkg_check_modules(GLIB glib-2.0)
+    pkg_check_modules(GIO gio-unix-2.0)
     if(GLIB_FOUND AND GIO_FOUND)
         target_include_directories(ltr_hotkeyd PRIVATE ${GLIB_INCLUDE_DIRS} ${GIO_INCLUDE_DIRS})
+        target_link_directories(ltr_hotkeyd PRIVATE ${GLIB_LIBRARY_DIRS} ${GIO_LIBRARY_DIRS})
         target_link_libraries(ltr_hotkeyd ${GLIB_LIBRARIES} ${GIO_LIBRARIES})
         target_compile_definitions(ltr_hotkeyd PRIVATE HAVE_WAYLAND)
         message(STATUS "Building ltr_hotkeyd with Wayland portal support")
