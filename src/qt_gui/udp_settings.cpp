@@ -50,8 +50,7 @@ void UdpSettings::loadSettings()
     ui->protocolCombo->setCurrentIndex(settings.value(QString::fromLatin1("Protocol"), 0).toInt());
     ui->autoStartCheck->setChecked(settings.value(QString::fromLatin1("AutoStart"), true).toBool());
     
-    // Hotkey settings
-    ui->enableHotkeysCheck->setChecked(settings.value(QString::fromLatin1("EnableHotkeys"), false).toBool());
+    // Wine hotkey defaults (template for ltr_hotkeys.ini in new prefixes)
     QString recenterKey = settings.value(QString::fromLatin1("RecenterKey"), QString::fromLatin1("F12")).toString();
     QString pauseKey = settings.value(QString::fromLatin1("PauseKey"), QString::fromLatin1("Pause")).toString();
     ui->recenterKeyEdit->setKeySequence(QKeySequence(recenterKey));
@@ -70,8 +69,7 @@ void UdpSettings::saveSettings()
     settings.setValue(QString::fromLatin1("Protocol"), ui->protocolCombo->currentIndex());
     settings.setValue(QString::fromLatin1("AutoStart"), ui->autoStartCheck->isChecked());
     
-    // Hotkey settings
-    settings.setValue(QString::fromLatin1("EnableHotkeys"), ui->enableHotkeysCheck->isChecked());
+    // Wine hotkey defaults (template for ltr_hotkeys.ini in new prefixes)
     settings.setValue(QString::fromLatin1("RecenterKey"), ui->recenterKeyEdit->keySequence().toString());
     settings.setValue(QString::fromLatin1("PauseKey"), ui->pauseKeyEdit->keySequence().toString());
     
@@ -386,9 +384,9 @@ void UdpSettings::onStartStopClicked()
     if (bridge && bridge->isRunning()) {
         emit stopStackRequested();
     } else {
-        // Apply current settings, then let the main window start ltr_udp (+ ltr_hotkeyd
-        // if enabled). ltr_udp's slave attaches to the GUI when GUI tracking runs,
-        // otherwise it starts the standalone ltr_server1 master by itself.
+        // Apply current settings, then let the main window start ltr_udp. Its slave
+        // attaches to the GUI when GUI tracking runs, otherwise it starts the
+        // standalone ltr_server1 master by itself.
         saveSettings();
         saveHotkeyIniFile();
         if (bridge) {

@@ -57,6 +57,8 @@ private slots:
   void on_UdpSettingsButton_pressed();
   void startUdpStack();
   void stopUdpStack();
+  void stopTrackingHelpers();
+  void on_NativeHotkeysCheck_toggled(bool checked);
   void updateUdpStatus(bool running);
   void on_NativeHotkeysConfigButton_pressed();
   void updateHotkeyStatus();
@@ -85,6 +87,7 @@ private:
   UdpBridge *udpBridge;
   QProcess *hotkeyProcess; // Owned by main window, not dialog
   bool m_autostart;
+  bool guiTracking; // GUI tracking is RUNNING/PAUSED (the GUI is the master)
 
   void startHotkeyDaemon();
   void stopHotkeyDaemon();

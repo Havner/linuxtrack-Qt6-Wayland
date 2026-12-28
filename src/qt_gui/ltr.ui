@@ -339,8 +339,11 @@
               <layout class="QHBoxLayout" name="NativeHotkeysLayout">
                <item>
                 <widget class="QCheckBox" name="NativeHotkeysCheck">
+                 <property name="toolTip">
+                  <string>Run ltr_hotkeyd (global Recenter/Pause keys for native Linux games) while GUI tracking runs. Keys are set in Configure Hotkeys.</string>
+                 </property>
                  <property name="text">
-                  <string>Enable ltr_hotkeyd</string>
+                  <string>Run ltr_hotkeyd with tracking</string>
                  </property>
                 </widget>
                </item>

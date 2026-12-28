@@ -29,7 +29,7 @@ public slots:
     void accept() override;
 
 signals:
-    // Handled by the main window, which owns ltr_udp (UdpBridge) and ltr_hotkeyd.
+    // Handled by the main window, which owns ltr_udp (UdpBridge).
     void startStackRequested();
     void stopStackRequested();
 

@@ -54,7 +54,7 @@ static QMessageBox::StandardButton infoMessage(const QString &message) {
 
 LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
     : QWidget(parent), ds(nullptr), xpInstall(nullptr), initialized(false),
-      news_serial(-1), guiInit(true), showWineWarning(true),
+      news_serial(-1), guiInit(true), showWineWarning(true), guiTracking(false),
       m_autostart(autostart) {
   ui.setupUi(this);
   PREF;
@@ -68,7 +68,7 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
   QObject::connect(&STATE, SIGNAL(stateChanged(linuxtrack_state_type)), this,
                    SLOT(trackerStateHandler(linuxtrack_state_type)));
   QObject::connect(&TRACKER, SIGNAL(quitRequest()), this,
-                   SLOT(stopUdpStack()));
+                   SLOT(stopTrackingHelpers()));
   QObject::connect(&zipper, SIGNAL(finished(int, QProcess::ExitStatus)), this,
                    SLOT(logsPackaged(int, QProcess::ExitStatus)));
   ui.ModelEditSite->addWidget(me);
@@ -160,6 +160,21 @@ LinuxtrackGui::LinuxtrackGui(QWidget *parent, bool autostart)
   QObject::connect(udpBridge, &UdpBridge::statusChanged, this,
                    &LinuxtrackGui::updateUdpStatus);
   updateUdpStatus(udpBridge->isRunning());
+
+  // Native hotkeys (ltr_hotkeyd): own setting, independent of the UDP bridge.
+  // Migrate the old UDP dialog "Enable hotkey utility" value once.
+  {
+    QSettings hkSettings(QString::fromLatin1("linuxtrack"),
+                         QString::fromLatin1("ltr_gui"));
+    const QString oldKey = QString::fromLatin1("UDP/EnableHotkeys");
+    const QString newKey = QString::fromLatin1("NativeHotkeys/Enabled");
+    if (!hkSettings.contains(newKey) && hkSettings.contains(oldKey)) {
+      hkSettings.setValue(newKey, hkSettings.value(oldKey));
+    }
+    hkSettings.remove(oldKey);
+    ui.NativeHotkeysCheck->setChecked(hkSettings.value(newKey, false).toBool());
+  }
+  updateHotkeyStatus();
 
   guiInit = false;
 }
@@ -349,9 +364,13 @@ void LinuxtrackGui::trackerStateHandler(linuxtrack_state_type current_state) {
     // ui.LegacyPose->setDisabled(true);
     // ui.LegacyRotation->setDisabled(true);
 
-    // Auto-start the UDP stack when GUI tracking begins. ltr_udp's slave
-    // then attaches to the GUI, which is the master while it tracks.
+    guiTracking = true;
+    // Auto-start the helpers when GUI tracking begins. ltr_udp's and
+    // ltr_hotkeyd's slaves then attach to the GUI, the master while it tracks.
     if (current_state == RUNNING) {
+      if (ui.NativeHotkeysCheck->isChecked()) {
+        startHotkeyDaemon(); // no-op when already running
+      }
       QSettings settings(QString::fromLatin1("linuxtrack"),
                          QString::fromLatin1("ltr_gui"));
       settings.beginGroup(QString::fromLatin1("UDP"));
@@ -360,13 +379,14 @@ void LinuxtrackGui::trackerStateHandler(linuxtrack_state_type current_state) {
       settings.endGroup();
 
       if (autoStart) {
-        startUdpStack(); // no-op for parts already running
+        startUdpStack(); // no-op when already running
       }
     }
     break;
   default:
-    // GUI tracking stopped: stop the UDP stack with it, whoever started it.
-    stopUdpStack();
+    // GUI tracking stopped: stop ltr_udp (whoever started it) and ltr_hotkeyd.
+    guiTracking = false;
+    stopTrackingHelpers();
     // ui.DeviceSelector->setEnabled(true);
     // ui.CameraOrientation->setEnabled(true);
     // ui.ModelSelector->setEnabled(true);
@@ -379,22 +399,41 @@ void LinuxtrackGui::trackerStateHandler(linuxtrack_state_type current_state) {
   }
 }
 
-// UDP stack = ltr_udp (via UdpBridge) + ltr_hotkeyd when hotkeys are enabled.
-// Started on GUI tracking start (if AutoStart) or from the UDP dialog; ltr_udp's
-// slave ltr_server1 attaches to the GUI when it tracks, otherwise starts the
-// standalone master itself.
+// UDP stack = ltr_udp (via UdpBridge). Started on GUI tracking start (if
+// AutoStart) or from the UDP dialog; ltr_udp's slave ltr_server1 attaches to
+// the GUI when it tracks, otherwise starts the standalone master itself.
 void LinuxtrackGui::startUdpStack() {
   if (udpBridge) {
     udpBridge->start();
   }
-  startHotkeyDaemon();
 }
 
 void LinuxtrackGui::stopUdpStack() {
   if (udpBridge) {
     udpBridge->stop();
   }
+}
+
+// Everything tied to GUI tracking: ltr_udp and ltr_hotkeyd.
+void LinuxtrackGui::stopTrackingHelpers() {
+  stopUdpStack();
   stopHotkeyDaemon();
+}
+
+// ltr_hotkeyd runs only with GUI tracking: started without a running master,
+// its slave would start a standalone ltr_server1 master of its own.
+void LinuxtrackGui::on_NativeHotkeysCheck_toggled(bool checked) {
+  if (guiInit) {
+    return;
+  }
+  QSettings settings(QString::fromLatin1("linuxtrack"),
+                     QString::fromLatin1("ltr_gui"));
+  settings.setValue(QString::fromLatin1("NativeHotkeys/Enabled"), checked);
+  if (checked && guiTracking) {
+    startHotkeyDaemon();
+  } else if (!checked) {
+    stopHotkeyDaemon();
+  }
 }
 
 void LinuxtrackGui::updateUdpStatus(bool running) {
@@ -493,16 +532,8 @@ void LinuxtrackGui::on_UdpSettingsButton_pressed() {
 }
 
 void LinuxtrackGui::startHotkeyDaemon() {
-  // Check if hotkeys are enabled in settings
-  QSettings settings(QString::fromLatin1("linuxtrack"),
-                     QString::fromLatin1("ltr_gui"));
-  settings.beginGroup(QString::fromLatin1("UDP"));
-  bool enableHotkeys =
-      settings.value(QString::fromLatin1("EnableHotkeys"), false).toBool();
-  settings.endGroup();
-
-  if (!enableHotkeys) {
-    return; // Hotkeys not enabled in settings
+  if (!ui.NativeHotkeysCheck->isChecked()) {
+    return;
   }
 
   // Already running?
