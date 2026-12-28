@@ -30,13 +30,18 @@
 #include <glib-unix.h>
 #endif
 
-/* Linuxtrack client API */
+/* The daemon is a Linuxtrack client: its slave attaches to the running
+ * master, or starts a standalone ltr_server1 master when none runs (so
+ * starting the daemon starts tracking). The key commands themselves go
+ * straight to the master, like ltr_recenter / ltr_pause, so pause toggles
+ * by the master's real state. */
 #include "linuxtrack.h"
+#include "ipc_utils.h"
+#include "ltr_srv_comm.h"
 
 /* State */
 static volatile bool running = true;
 static bool verbose = false;
-static bool tracking_paused = false;
 static const char *profile_name = NULL;  /* NULL = use "Default" profile */
 static Display *display = NULL;
 static Window root_window;
@@ -275,23 +280,26 @@ static void load_config(void) {
   fclose(fp);
 }
 
+static void send_master_command(uint32_t cmd) {
+  int socket = ltr_int_connect_to_socket(ltr_int_master_socket_name());
+  if (socket < 0) {
+    log_msg("Tracking is not running, command ignored.");
+    return;
+  }
+  ltr_int_send_message(socket, cmd, 0);
+  ltr_int_close_socket(socket);
+}
+
 static void action_recenter(void) {
-  linuxtrack_state_type state = linuxtrack_get_tracking_state();
-  log_msg("Recentering tracking (current state: %s)...", linuxtrack_explain(state));
-  linuxtrack_recenter();
+  log_msg("Recentering tracking...");
+  send_master_command(CMD_RECENTER);
 }
 
 static void action_toggle_pause(void) {
-  linuxtrack_state_type state = linuxtrack_get_tracking_state();
-  if (tracking_paused) {
-    log_msg("Resuming tracking (current state: %s)...", linuxtrack_explain(state));
-    linuxtrack_wakeup();
-    tracking_paused = false;
-  } else {
-    log_msg("Pausing tracking (current state: %s)...", linuxtrack_explain(state));
-    linuxtrack_suspend();
-    tracking_paused = true;
-  }
+  /* The master toggles by its real state, so pauses made elsewhere
+   * (ltr_pause, the GUI) don't need a second key press here. */
+  log_msg("Toggling pause...");
+  send_master_command(CMD_TOGGLE_PAUSE);
 }
 
 static void action_quit(void) {
@@ -371,25 +379,6 @@ static int run_x11_daemon(void) {
             linuxtrack_explain(state));
     XCloseDisplay(display);
     return 1;
-  }
-
-  /* Wait for tracker to be running */
-  int timeout = 0;
-  while (timeout < 50) {
-    state = linuxtrack_get_tracking_state();
-    if (state == RUNNING || state == PAUSED) {
-      break;
-    }
-    usleep(100000);
-    timeout++;
-  }
-
-  if (state != RUNNING && state != PAUSED) {
-    fprintf(stderr, "Warning: Tracker not running (state: %s)\n",
-            linuxtrack_explain(state));
-    fprintf(stderr, "X11 Hotkeys will work once tracking starts.\n");
-  } else {
-    log_msg("Linuxtrack connected (state: %s)", linuxtrack_explain(state));
   }
 
   /* Grab global hotkeys */
@@ -745,7 +734,7 @@ static void print_usage(const char *progname) {
          "Default Hotkeys (configurable via ltr_hotkey_gui):\n"
          "  F12             Recenter tracking\n"
          "  Pause           Toggle pause/resume tracking\n"
-         "  Ctrl+F12        Quit this daemon\n"
+         "  Ctrl+F12        Quit this daemon (X11 only)\n"
          "\n"
          "Configuration is read from:\n"
          "  ~/.config/linuxtrack/ltr_hotkey_gui.conf\n"

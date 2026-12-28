@@ -232,9 +232,9 @@ target_link_libraries(ltr_udp ${LTR_LIBPTHREAD} ${LTR_LIBDL})
 
 # ltr_hotkeyd (Global hotkey daemon for native games - X11/Wayland)
 if(X11_FOUND AND NOT APPLE)
-    add_executable(ltr_hotkeyd ltr_hotkeyd.c linuxtrack.c)
+    add_executable(ltr_hotkeyd ltr_hotkeyd.c linuxtrack.c ltr_srv_comm.c ipc_utils.c)
     target_include_directories(ltr_hotkeyd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ..)
-    target_link_libraries(ltr_hotkeyd ${X11_LIBRARIES} ${LTR_LIBPTHREAD} ${LTR_LIBDL})
+    target_link_libraries(ltr_hotkeyd ltr ${X11_LIBRARIES} ${LTR_LIBPTHREAD} ${LTR_LIBDL})
     # Wayland: xdg-desktop-portal GlobalShortcuts over D-Bus (gio). These were
     # tested but never looked up, so the Wayland backend was never built.
     pkg_check_modules(GLIB glib-2.0)
