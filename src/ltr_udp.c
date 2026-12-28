@@ -210,6 +210,18 @@ int main(int argc, char *argv[]) {
         perror("Error sending UDP packet");
       }
 
+      // Commands sent back by the Wine/Proton NPClient DLL to our socket:
+      // "RECN" = recenter (game's NP_ReCenter or ltr_wine_hotkeys.exe).
+      // Done here, in Linuxtrack, so the profile's dead zones stay centered.
+      char cmd[16];
+      ssize_t n;
+      while ((n = recv(sock_fd, cmd, sizeof(cmd), MSG_DONTWAIT)) > 0) {
+        if (n == 4 && memcmp(cmd, "RECN", 4) == 0) {
+          printf("ltr_udp: Recenter requested by the game side\n");
+          linuxtrack_recenter();
+        }
+      }
+
       // Debug output every ~60 frames (approx 1-2 sec)
       if (frame_count % 60 == 0) {
         printf("ltr_udp: Sent package %ld | Yaw: %.2f Pitch: %.2f Roll: %.2f\n",

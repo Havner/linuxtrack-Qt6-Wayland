@@ -57,6 +57,12 @@ static float current_ty = 0.0f;
 static float current_tz = 0.0f;
 static uint32_t frame_counter = 0;
 
+/* Address of the host-side sender of the pose packets (ltr_udp). Recenter
+ * requests are sent back to it so the recenter happens in Linuxtrack itself,
+ * before the profile's curves and dead zones, like ltr_recenter does. */
+static struct sockaddr_in host_addr;
+static bool host_addr_valid = false;
+
 /* Recenter offsets (client-side implementation) */
 static float recenter_yaw = 0.0f;
 static float recenter_pitch = 0.0f;
@@ -146,6 +152,8 @@ static DWORD WINAPI receiver_thread_func(LPVOID param) {
             current_pitch = (float)packet->pitch;
             current_roll = (float)packet->roll;
             frame_counter++;
+            host_addr = sender_addr;
+            host_addr_valid = true;
             
             if (tracking_state != RUNNING && !paused) {
                 tracking_state = RUNNING;
@@ -395,21 +403,27 @@ linuxtrack_state_type linuxtrack_wakeup(void) {
 }
 
 linuxtrack_state_type linuxtrack_recenter(void) {
+    /* Recenter on the host side: ask ltr_udp (the sender of the pose packets)
+     * to recenter Linuxtrack. A local offset here would be subtracted after
+     * the profile's curves and dead zones and shift them away from the
+     * in-game center; it would also leave the Linuxtrack GUI uncentered. */
+    struct sockaddr_in dst;
+    bool have_host;
+
     EnterCriticalSection(&pose_mutex);
-    
-    /* Store current pose as recenter offset */
-    recenter_yaw = current_yaw;
-    recenter_pitch = current_pitch;
-    recenter_roll = current_roll;
-    recenter_tx = current_tx;
-    recenter_ty = current_ty;
-    recenter_tz = current_tz;
-    
+    recenter_yaw = recenter_pitch = recenter_roll = 0.0f;
+    recenter_tx = recenter_ty = recenter_tz = 0.0f;
+    have_host = host_addr_valid;
+    dst = host_addr;
     LeaveCriticalSection(&pose_mutex);
-    
-    udp_log("Recentered at yaw=%.2f pitch=%.2f roll=%.2f\n",
-            recenter_yaw, recenter_pitch, recenter_roll);
-    
+
+    if (!have_host || udp_socket == INVALID_SOCKET) {
+        udp_log("Recenter requested, but no pose packets received yet\n");
+        return LINUXTRACK_OK;
+    }
+    int sent = sendto(udp_socket, "RECN", 4, 0,
+                      (struct sockaddr *)&dst, sizeof(dst));
+    udp_log("Recenter forwarded to host ltr_udp (%d)\n", sent);
     return LINUXTRACK_OK;
 }
 
