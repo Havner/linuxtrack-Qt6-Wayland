@@ -110,6 +110,28 @@ static char *linuxtrack_config_base(void) {
   return strdup(".");
 }
 
+const char *game_exe_profile_name(void) {
+  static char name[MAX_PATH];
+  char path[MAX_PATH];
+  DWORD len = GetModuleFileNameA(NULL, path, sizeof(path));
+  if ((len == 0) || (len >= sizeof(path))) {
+    return "Default";
+  }
+  path[len] = '\0';
+  const char *base = strrchr(path, '\\');
+  const char *slash = strrchr(path, '/');
+  if ((slash != NULL) && ((base == NULL) || (slash > base))) {
+    base = slash;
+  }
+  base = (base != NULL) ? base + 1 : path;
+  snprintf(name, sizeof(name), "%s", base);
+  size_t n = strlen(name);
+  if ((n > 4) && (strcasecmp(name + n - 4, ".exe") == 0)) {
+    name[n - 4] = '\0';
+  }
+  return (name[0] != '\0') ? name : "Default";
+}
+
 bool game_data_get_desc(int id, game_desc_t *gd) {
   FILE *f = NULL;
   char *config_base = linuxtrack_config_base();

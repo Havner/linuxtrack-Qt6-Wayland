@@ -286,7 +286,9 @@ int __stdcall NPCLIENT_NP_RegisterProgramProfileID(unsigned short id) {
       table[7] = (unsigned char)((k2 >> 24) & 0xff);
     }
   } else {
-    udp_log("UDP Bridge: Game ID %d unknown, using default profile\n", id);
+    /* Not in gamedata.txt: use a profile named after the game's executable */
+    profile_name = game_exe_profile_name();
+    udp_log("UDP Bridge: Game ID %d unknown, using profile '%s'\n", id, profile_name);
     crypted = false;
     gd_cached = true;
     last_id = id;

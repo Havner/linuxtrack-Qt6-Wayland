@@ -355,7 +355,10 @@ int __stdcall NPCLIENT_NP_RegisterProgramProfileID(unsigned short id) {
       return 1;
     }
   } else {
-    if (linuxtrack_init("Default") < LINUXTRACK_OK) {
+    /* Not in gamedata.txt: use a profile named after the game's executable */
+    const char *exe_profile = game_exe_profile_name();
+    dbg_report("Game ID %d unknown, using profile '%s'\n", id, exe_profile);
+    if (linuxtrack_init(exe_profile) < LINUXTRACK_OK) {
       return 1;
     }
   }
