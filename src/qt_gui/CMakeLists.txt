@@ -17,7 +17,7 @@ set(LTR_GUI_HEADERS
     extractor.h hashing.h downloading.h wine_launcher.h 
     help_viewer.h prefix_discovery.h prefix_discovery_dialog.h
     webcam_prefs.h webcam_info.h webcam_ft_prefs.h joy_prefs.h
-    udp_bridge.h udp_settings.h
+    udp_bridge.h udp_settings.h wine_reg.h
 )
 
 # Common forms
@@ -40,7 +40,7 @@ set(LTR_GUI_SOURCES
     log_view.cpp ltr_state.cpp scp_form.cpp guardian.cpp 
     scurve.cpp scview.cpp wiimote_prefs.cpp 
     tracker.cpp device_setup.cpp 
-    plugin_install.cpp profile_setup.cpp 
+    plugin_install.cpp profile_setup.cpp wine_reg.cpp 
     profile_selector.cpp xplugin.cpp wine_warn.cpp progress.cpp 
     extractor.cpp hashing.cpp downloading.cpp wine_launcher.cpp 
     help_viewer.cpp prefix_discovery.cpp 

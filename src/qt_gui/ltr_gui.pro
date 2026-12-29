@@ -34,7 +34,7 @@ HEADERS += ltr_gui.h ltr_show.h ltr_dev_help.h help_view.h\
 	   ltr_gui_prefs.h prefs_link.h tir_prefs.h device_setup.h\
            ltr_model.h window.h glwidget.h objreader.h ltr_profiles.h\
            log_view.h ltr_state.h scp_form.h buffering.h progress.h \
-           scurve.h scview.h wiimote_prefs.h tracker.h plugin_install.h \
+           scurve.h scview.h wiimote_prefs.h tracker.h plugin_install.h wine_reg.h \
            profile_setup.h profile_selector.h guardian.h xplugin.h wine_warn.h \
            extractor.h ../game_data.h hashing.h downloading.h wine_launcher.h \
            macps3eye_prefs.h macwebcam_info.h ../ps3_prefs.h macps3eyeft_prefs.h \
@@ -54,7 +54,7 @@ SOURCES += main.cpp ltr_gui.cpp ltr_show.cpp ltr_dev_help.cpp \
            log_view.cpp ltr_state.cpp scp_form.cpp guardian.cpp \
            scurve.cpp scview.cpp wiimote_prefs.cpp \
            tracker.cpp ../ltr_srv_master.cpp  device_setup.cpp \
-           ../ltr_srv_slave.c ../ltr_srv_comm.c plugin_install.cpp profile_setup.cpp \
+           ../ltr_srv_slave.c ../ltr_srv_comm.c plugin_install.cpp profile_setup.cpp wine_reg.cpp \
            profile_selector.cpp xplugin.cpp wine_warn.cpp progress.cpp \
            extractor.cpp ../game_data.c hashing.cpp downloading.cpp wine_launcher.cpp \
            macps3eye_prefs.cpp macwebcam_info.cpp macps3eyeft_prefs.cpp \

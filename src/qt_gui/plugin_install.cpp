@@ -1,6 +1,7 @@
 #include "extractor.h"
 #include "prefix_discovery_dialog.h"
 #include "utils.h"
+#include "wine_reg.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QProcess>
@@ -14,7 +15,7 @@
 #endif
 
 PluginInstall::PluginInstall(const Ui::LinuxtrackMainForm &ui, QObject *parent)
-    : QObject(parent), state(DONE), gui(ui), inst(nullptr), dlfw(nullptr),
+    : QObject(parent), state(DONE), gui(ui), dlfw(nullptr),
       dlmfc(nullptr), poem1(PREF.getRsrcDirPath() +
                             QString::fromUtf8("/tir_firmware/poem1.txt")),
       poem2(PREF.getRsrcDirPath() +
@@ -30,7 +31,6 @@ PluginInstall::PluginInstall(const Ui::LinuxtrackMainForm &ui, QObject *parent)
   // installer exe to be present. We'll enable the buttons and let the
   // surgical logic handle the missing files later if needed.
 #endif
-  inst = new WineLauncher();
   gui.LinuxtrackWineButton->setEnabled(true);
   Connect();
 }
@@ -55,7 +55,6 @@ PluginInstall::~PluginInstall() {
     delete dlmfc;
     dlmfc = nullptr;
   }
-  delete inst;
 }
 
 void PluginInstall::Connect() {
@@ -65,7 +64,6 @@ void PluginInstall::Connect() {
                    SLOT(on_TIRFWButton_pressed()));
   //  QObject::connect(gui.TIRViewsButton, SIGNAL(pressed()),
   //    this, SLOT(on_TIRViewsButton_pressed()));
-  QObject::connect(inst, SIGNAL(finished(bool)), this, SLOT(finished(bool)));
 }
 
 void PluginInstall::on_TIRFWButton_pressed() {
@@ -208,57 +206,30 @@ void PluginInstall::installLinuxtrackWine() {
     }
   }
 
-  // Surgical Phase 2: Registry Updates via native wine reg call
-  // Restoration of proven HKCU configuration to minimize variables during
-  // regression testing.
-  inst->setEnv(QString::fromUtf8("WINEPREFIX"), prefix);
-
-  // NaturalPoint key - 64-bit
-  QStringList npArgs;
-  npArgs << QString::fromUtf8("add")
-         << QString::fromUtf8(
-                "HKCU\\Software\\NaturalPoint\\NATURALPOINT\\NPClient Location")
-         << QString::fromUtf8("/v") << QString::fromUtf8("Path")
-         << QString::fromUtf8("/t") << QString::fromUtf8("REG_SZ")
-         << QString::fromUtf8("/d")
-         << QString::fromUtf8("C:\\Program Files\\Linuxtrack\\")
-         << QString::fromUtf8("/f");
-  inst->run(QString::fromUtf8("reg"), npArgs);
-
-  // NaturalPoint key - 32-bit (WOW6432Node)
-  QStringList np32Args;
-  np32Args
-      << QString::fromUtf8("add")
-      << QString::fromUtf8(
-             "HKCU\\Software\\NaturalPoint\\NATURALPOINT\\NPClient Location")
-      << QString::fromUtf8("/v") << QString::fromUtf8("Path")
-      << QString::fromUtf8("/t") << QString::fromUtf8("REG_SZ")
-      << QString::fromUtf8("/d")
-      << QString::fromUtf8("C:\\Program Files (x86)\\Linuxtrack\\")
-      << QString::fromUtf8("/f") << QString::fromUtf8("/reg:32");
-  inst->run(QString::fromUtf8("reg"), np32Args);
-
-  // FreeTrack key - 64-bit
-  QStringList ftArgs;
-  ftArgs << QString::fromUtf8("add")
-         << QString::fromUtf8("HKCU\\Software\\Freetrack\\FreetrackClient")
-         << QString::fromUtf8("/v") << QString::fromUtf8("Path")
-         << QString::fromUtf8("/t") << QString::fromUtf8("REG_SZ")
-         << QString::fromUtf8("/d")
-         << QString::fromUtf8("C:\\Program Files\\Linuxtrack\\")
-         << QString::fromUtf8("/f");
-  inst->run(QString::fromUtf8("reg"), ftArgs);
-
-  // FreeTrack key - 32-bit
-  QStringList ft32Args;
-  ft32Args << QString::fromUtf8("add")
-           << QString::fromUtf8("HKCU\\Software\\Freetrack\\FreetrackClient")
-           << QString::fromUtf8("/v") << QString::fromUtf8("Path")
-           << QString::fromUtf8("/t") << QString::fromUtf8("REG_SZ")
-           << QString::fromUtf8("/d")
-           << QString::fromUtf8("C:\\Program Files (x86)\\Linuxtrack\\")
-           << QString::fromUtf8("/f") << QString::fromUtf8("/reg:32");
-  inst->run(QString::fromUtf8("reg"), ft32Args);
+  // Surgical Phase 2: registry, written straight into user.reg. Running
+  // wine here (system wine on a Proton prefix) would make it update the whole
+  // prefix first. Wine keeps HKCU\\Software shared between 32 and 64 bit, so
+  // there is one value per key; it points at the (x86) copy, as the old
+  // "reg add ... /reg:32" calls (run last) left it.
+  const QString instDir = QString::fromUtf8("C:\\Program Files (x86)\\Linuxtrack\\");
+  bool regOk =
+      setWineUserRegString(
+          prefix,
+          QString::fromUtf8("Software\\NaturalPoint\\NATURALPOINT\\NPClient Location"),
+          QString::fromUtf8("Path"), instDir) &&
+      setWineUserRegString(
+          prefix, QString::fromUtf8("Software\\Freetrack\\FreetrackClient"),
+          QString::fromUtf8("Path"), instDir);
+  if (!regOk) {
+    QMessageBox::warning(
+        nullptr, QString::fromUtf8("Linuxtrack-Wine Support"),
+        QString::fromUtf8("Could not write %1/user.reg.\n"
+                          "Run the game once to create the prefix, then "
+                          "install again.")
+            .arg(prefix));
+    gui.LinuxtrackWineButton->setEnabled(true);
+    return;
+  }
 
   QMessageBox::information(
       nullptr, QString::fromUtf8("Surgical Injection Complete"),

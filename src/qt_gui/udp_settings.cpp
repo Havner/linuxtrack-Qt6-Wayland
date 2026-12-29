@@ -6,6 +6,7 @@
 #include "ui_udp_settings.h"
 #include "ltr_gui_prefs.h"
 #include "prefix_discovery_dialog.h"
+#include "wine_reg.h"
 #include <QSettings>
 #include <QMessageBox>
 #include <QDir>
@@ -198,75 +199,16 @@ void UdpSettings::onInstallWineClicked()
                    destDir64 + QString::fromLatin1("/ltr_wine_hotkeys.exe"),
                    QString::fromLatin1("ltr_wine_hotkeys.exe"), false);
     
-    // Apply registry entries - write directly to user.reg for Proton compatibility
-    QString userRegPath = prefix + QString::fromLatin1("/user.reg");
-    bool regApplied = false;
-    
-    // Method 1: Direct write to user.reg (works with Proton)
-    if (QFile::exists(userRegPath)) {
-        QFile userReg(userRegPath);
-        if (userReg.open(QIODevice::ReadWrite | QIODevice::Text)) {
-            QString content = QString::fromUtf8(userReg.readAll());
+    // Registry entry, written straight into user.reg: running wine here
+    // (system wine on a Proton prefix) would make it update the whole prefix.
+    // The key's old block is replaced: a stale value can point games at an
+    // old TrackIR/Linuxtrack install.
+    bool regApplied = setWineUserRegString(
+        prefix,
+        QString::fromLatin1("Software\\NaturalPoint\\NATURALPOINT\\NPClient Location"),
+        QString::fromLatin1("Path"),
+        QString::fromLatin1("C:\\Program Files\\Linuxtrack\\"));
 
-            // Always replace the NaturalPoint NPClient path. A stale key can
-            // point games at an old TrackIR/Linuxtrack install and prevent our
-            // bridge DLL from loading at all.
-            QStringList lines = content.split(QLatin1Char('\n'));
-            QStringList filtered;
-            bool skippingNpClientBlock = false;
-            const QString npClientHeader =
-                QString::fromLatin1("[Software\\\\NaturalPoint\\\\NATURALPOINT\\\\NPClient Location]");
-            for (const QString &line : lines) {
-                if (line.startsWith(npClientHeader)) {
-                    skippingNpClientBlock = true;
-                    continue;
-                }
-                if (skippingNpClientBlock && line.startsWith(QLatin1Char('['))) {
-                    skippingNpClientBlock = false;
-                }
-                if (!skippingNpClientBlock) {
-                    filtered << line;
-                }
-            }
-
-            QString entry = QString::fromLatin1(
-                "\n[Software\\\\NaturalPoint\\\\NATURALPOINT\\\\NPClient Location] %1\n"
-                "\"Path\"=\"C:\\\\Program Files\\\\Linuxtrack\\\\\"\n"
-            ).arg(QDateTime::currentSecsSinceEpoch());
-
-            content = filtered.join(QLatin1Char('\n'));
-            if (!content.endsWith(QLatin1Char('\n'))) {
-                content += QLatin1Char('\n');
-            }
-            content += entry;
-
-            userReg.resize(0);
-            userReg.seek(0);
-            userReg.write(content.toUtf8());
-            regApplied = true;
-            userReg.close();
-        }
-    }
-    
-    // Method 2: Also try wine regedit as fallback (for regular Wine prefixes)
-    QString regFile = PrefProxy::findRuntimeFile(
-        QString::fromLatin1("ltr_udp.reg"),
-        QStringList()
-            << QString::fromLatin1("../Resources/linuxtrack")
-            << QString::fromLatin1("../share/linuxtrack")
-            << QString::fromLatin1("../../..")
-            << QString::fromLatin1(".."));
-    
-    if (QFile::exists(regFile)) {
-        QProcess proc;
-        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.insert(QString::fromLatin1("WINEPREFIX"), prefix);
-        proc.setProcessEnvironment(env);
-        proc.start(QString::fromLatin1("wine"), QStringList() << QString::fromLatin1("regedit") << regFile);
-        proc.waitForFinished(10000);
-        // Don't warn on failure if direct write succeeded
-    }
-    
     if (!regApplied) {
         QMessageBox::warning(this, QString::fromLatin1("Warning"),
             QString::fromLatin1("Could not apply registry. Tracking may not work.\n"
