@@ -11,6 +11,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -98,11 +99,37 @@ static bool open_master_comms(int *l_master_uplink) {
   return true;
 }
 
+/* Started from the host's files under /run/host, i.e. inside a container
+ * (Steam runtime / pressure-vessel, flatpak). */
+static bool slave_in_container(void) {
+  char exe[4096];
+  ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (len <= 0) {
+    return false;
+  }
+  exe[len] = '\0';
+  return strncmp(exe, "/run/host/", 10) == 0;
+}
+
 static bool ltr_int_try_start_master(int *l_master_uplink) {
   int master_restart_retries = master_retries;
+  /* In a container the slave only attaches to the master on the host
+   * (ltr_gui); a master started here would run the tracker inside the game's
+   * container. Wait for it instead (until the client exits). */
+  static int in_container = -1;
+  if (in_container < 0) {
+    in_container = slave_in_container() ? 1 : 0;
+    if (in_container) {
+      ltr_int_log_message("Slave runs in a container, waiting for the host master.\n");
+    }
+  }
   while (master_restart_retries > 0) {
     close_master_comms(l_master_uplink);
-    if (ltr_int_gui_lock(false)) {
+    if (in_container) {
+      if (!parent_alive()) {
+        return false;
+      }
+    } else if (ltr_int_gui_lock(false)) {
       ltr_int_log_message("GUI lock retrieved, no GUI running.\n");
       start_master();
       usleep(100);

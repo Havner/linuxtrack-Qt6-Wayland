@@ -311,6 +311,24 @@ char *ltr_int_get_ipc_path(const char *fname) {
   return NULL;
 }
 
+#ifndef DARWIN
+/* Inside a container (Steam runtime / pressure-vessel, flatpak) the host's
+ * files are under /run/host; the configured prefix names the host paths. Use
+ * the /run/host copy when the path itself doesn't exist. Takes ownership. */
+static char *ltr_int_host_fallback(char *path) {
+  if ((path == NULL) || (access(path, F_OK) == 0)) {
+    return path;
+  }
+  char *host = ltr_int_my_strcat("/run/host", path);
+  if (access(host, F_OK) == 0) {
+    free(path);
+    return host;
+  }
+  free(host);
+  return path;
+}
+#endif
+
 char *ltr_int_get_app_path(const char *suffix) {
 #ifdef DARWIN
   uint32_t exe_path_size = 0;
@@ -389,8 +407,10 @@ char *ltr_int_get_app_path(const char *suffix) {
   if (found) {
 #ifdef DARWIN
     free(bundle_path);
-#endif
     return ltr_int_my_strcat(val, suffix);
+#else
+    return ltr_int_host_fallback(ltr_int_my_strcat(val, suffix));
+#endif
   }
   ltr_int_log_message("Couldn't find prefix!\n");
 #ifdef DARWIN

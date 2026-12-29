@@ -383,15 +383,23 @@ static void *linuxtrack_find_library(linuxtrack_state_type *problem) {
     *problem = err_NO_CONFIG;
     return NULL;
   }
-  i = 0;
-  while (lib_locations[i] != NULL) {
-    name = construct_name(prefix, "/../", lib_locations[i++]);
-    if ((handle = linuxtrack_try_library(name)) != NULL) {
+  /* Inside a container (Steam runtime / pressure-vessel, flatpak) the host's
+   * files are under /run/host: try the prefix there too. */
+  static const char *roots[] = {"", "/run/host", NULL};
+  for (int r = 0; roots[r] != NULL; ++r) {
+    char *rprefix = construct_name(roots[r], prefix, "");
+    i = 0;
+    while (lib_locations[i] != NULL) {
+      name = construct_name(rprefix, "/../", lib_locations[i++]);
+      if ((handle = linuxtrack_try_library(name)) != NULL) {
+        free(name);
+        free(rprefix);
+        free(prefix);
+        return handle;
+      }
       free(name);
-      free(prefix);
-      return handle;
     }
-    free(name);
+    free(rprefix);
   }
   free(prefix);
   *problem = err_NOT_FOUND;
