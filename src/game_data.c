@@ -159,8 +159,14 @@ bool get_game_data(const char *input_fname, const char *output_fname, bool from_
           val = t;
         }
 #else
-        /* mxml v4 default: text content is in opaque nodes */
-        const char *t = mxmlGetOpaque(child);
+        /* mxml v4: loaded with NULL options, text content comes as
+         * MXML_TYPE_TEXT nodes (mxmlGetOpaque() returns NULL for them, which
+         * dropped every key); keep the opaque case as a fallback. */
+        bool ws = false;
+        const char *t = mxmlGetText(child, &ws);
+        if(t == NULL){
+          t = mxmlGetOpaque(child);
+        }
         if(t != NULL){
           while(*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r') t++;
           if(*t != '\0') val = t;
