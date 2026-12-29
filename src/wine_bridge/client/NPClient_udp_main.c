@@ -262,14 +262,6 @@ int __stdcall NPCLIENT_NP_RegisterProgramProfileID(unsigned short id) {
     udp_log("UDP Bridge: Game identified: %s (encrypted=%d)\n", cached_gd.name, cached_gd.encrypted);
     profile_name = cached_gd.name; /* Use game-specific profile */
     
-    /* Emergency fallback for Elite Dangerous if keys are missing in gamedata.txt */
-    if (id == 3475 && !cached_gd.encrypted) {
-        udp_log("UDP Bridge: Applying emergency encryption keys for Elite Dangerous\n");
-        cached_gd.encrypted = true;
-        cached_gd.key1 = 0xA9485EEC;
-        cached_gd.key2 = 0xA12E18BE;
-    }
-    
     crypted = cached_gd.encrypted;
     gd_cached = true;
     last_id = id;

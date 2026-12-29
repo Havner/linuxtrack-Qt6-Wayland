@@ -322,13 +322,6 @@ int __stdcall NPCLIENT_NP_RegisterProgramProfileID(unsigned short id) {
   game_desc_t gd;
   if (game_data_get_desc(id, &gd)) {
     printf("Application ID: %d - %s!!!\n", id, gd.name);
-    /* Emergency fallback for Elite Dangerous if keys are missing in gamedata.txt */
-    if (id == 3475 && !gd.encrypted) {
-      dbg_report("Applying emergency encryption keys for Elite Dangerous\n");
-      gd.encrypted = true;
-      gd.key1 = 0xA9485EEC;
-      gd.key2 = 0xA12E18BE;
-    }
     crypted = gd.encrypted;
     if (gd.encrypted) {
         printf("Table: %02X %02X %02X %02X %02X %02X %02X %02X\n", table[0],
